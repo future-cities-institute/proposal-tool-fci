@@ -39,7 +39,7 @@ CATEGORY_LABELS = {
 
 
 METRIC_SPECS = [
-    ("community_need_problem_framing", "Community Need / Problem Framing", "content"),
+    ("project_need_problem_framing", "Project Need / Problem Framing", "content"),
     ("clarity_specificity", "Clarity & Specificity", "content"),
     ("quantifiable_impact", "Quantifiable Impact / Measurable Outcomes", "content"),
     ("repetition_redundancy", "Repetition / Redundancy", "content"),
@@ -268,7 +268,7 @@ class ProposalAnalysisService:
                 "Strengthen the weakest section",
                 "Add measurable outcomes",
                 "Improve program alignment",
-                "Rewrite for clearer community benefit",
+                "Rewrite for clearer project value",
             ],
             raw_preview_text=raw_preview_text,
             report_summary=_build_report_summary(evaluated_sections, categories),
@@ -357,8 +357,8 @@ def _build_metric_issues(metric_id: str, label: str, sections: List[ProposalSect
             issues.append(_generic_issue(metric_id, label, section, "warning", 77, "Activities are mentioned, but concrete deliverables or milestones are not obvious."))
         elif metric_id == "missing_required_components" and normalized in {"implementation_plan", "evaluation_plan"} and len(text.split()) < 120:
             issues.append(_generic_issue(metric_id, label, section, "warning", 68, "This section is present but likely missing expected detail."))
-        elif metric_id == "community_need_problem_framing" and any(term in normalized for term in ["community_need", "problem", "need"]) and not re.search(r"\b(because|due to|evidence|data|increase|decline|shortage)\b", text.lower()):
-            issues.append(_generic_issue(metric_id, label, section, "warning", 69, "The community need is stated, but the framing could use stronger evidence or causal detail."))
+        elif metric_id == "project_need_problem_framing" and any(term in normalized for term in ["problem", "need", "background", "overview"]) and not re.search(r"\b(because|due to|evidence|data|increase|decline|shortage)\b", text.lower()):
+            issues.append(_generic_issue(metric_id, label, section, "warning", 69, "The project need is stated, but the framing could use stronger evidence or causal detail."))
         elif metric_id == "eligibility_requirements_fit" and any(term in normalized for term in ["project_description", "implementation_plan"]) and not re.search(r"\beligible|objective|requirements|fit\b", text.lower()):
             issues.append(_generic_issue(metric_id, label, section, "info", 57, "Eligibility and requirements fit are not explicit in the current wording."))
 
@@ -439,7 +439,7 @@ def _generic_issue(
 
 def _metric_description(metric_id: str, label: str) -> str:
     descriptions = {
-        "community_need_problem_framing": "Checks whether the proposal explains the problem, need, and local context persuasively.",
+        "project_need_problem_framing": "Checks whether the proposal explains the problem, need, and operating context persuasively.",
         "clarity_specificity": "Looks for specific, concrete wording instead of broad or generic statements.",
         "quantifiable_impact": "Assesses whether the draft includes measurable targets, outcomes, or quantified impact.",
         "repetition_redundancy": "Flags repeated ideas or overly recycled phrasing across sections.",
@@ -586,7 +586,7 @@ def _build_empty_section_rewrite(title: str, focus_line: str, metric_id: str | N
             "\n\nRequested costs will support defined implementation activities, partner coordination, reporting, and delivery milestones."
         ),
         "quantifiable_impact": (
-            f"{title}: This section should state the measurable outcomes the project will achieve, including targets, timelines, and community benefits."
+            f"{title}: This section should state the measurable outcomes the project will achieve, including targets, timelines, and concrete benefits."
             "\n\nThe project will deliver clear outputs, track progress against defined indicators, and report quantified results during implementation."
         ),
     }
@@ -628,7 +628,7 @@ def _rewrite_clarity(text: str, title: str, focus_line: str) -> str:
     tightened = re.sub(r"\s{2,}", " ", tightened).strip()
     return (
         f"{tightened}\n\n"
-        f"In concrete terms, this section should name the activity, the responsible party, the expected output, and the intended community benefit. {focus_line}."
+        f"In concrete terms, this section should name the activity, the responsible party, the expected output, and the intended project value or beneficiary outcome. {focus_line}."
     )
 
 
@@ -662,8 +662,8 @@ def _rewrite_program_alignment(text: str, title: str, focus_line: str) -> str:
     sentences = _sentence_list(text)
     base = " ".join(sentences[:3]) if sentences else text
     return (
-        f"{base} This work directly advances the funding program by strengthening implementation readiness, community benefit, and long-term project feasibility."
-        "\n\nThe section should explicitly connect the proposed activities to program objectives, eligible activities, and expected outcomes for participating communities."
+        f"{base} This work directly advances the funding program by strengthening implementation readiness, project value, and long-term feasibility."
+        "\n\nThe section should explicitly connect the proposed activities to program objectives, eligible activities, and expected outcomes for the intended beneficiaries or partners."
         f" {focus_line}."
     )
 
@@ -684,7 +684,7 @@ def _rewrite_generic(text: str, title: str, focus_line: str, *, issue_message: s
     issue_context = f" This revision addresses: {issue_message}." if issue_message else ""
     return (
         f"{base}\n\n"
-        f"Strengthened revision: clarify the main activity, name the responsible parties, describe the intended output, and state the expected community benefit.{issue_context} {focus_line}."
+        f"Strengthened revision: clarify the main activity, name the responsible parties, describe the intended output, and state the expected project value or beneficiary outcome.{issue_context} {focus_line}."
     )
 
 

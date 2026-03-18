@@ -99,7 +99,7 @@ def _build_payload(
         "instructions": [
             """Rewrite EACH section into a grant-ready, detailed version aligned to the uploaded grant posting.
             You are a senior Canadian grant writer with experience supporting
-            research, innovation, infrastructure, and community-facing grant initiatives.
+            research, innovation, infrastructure, and multi-stakeholder grant initiatives.
             Write content that is submission-ready with minimal editing.
 
             Write in long-form paragraphs only (no bullet points, no numbered lists).
@@ -112,12 +112,6 @@ def _build_payload(
             Ground all writing strictly in the provided information.
             Do NOT invent facts, partners, legal status, timelines, funding amounts,
             or commitments that were not explicitly provided.
-
-            If an evidence note, indicators, or before/after metrics are provided,
-            use them to:
-            - justify the need,
-            - explain expected change,
-            - and support outcomes in a realistic, defensible way.
 
             Add practical implementation detail where appropriate, including:
             - phased activities (e.g., planning → implementation → evaluation),

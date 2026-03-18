@@ -16,7 +16,7 @@ PERSONAL_PATTERNS = [
 SENSITIVE_CONTEXT_PATTERNS = [
     ("named_individual_sensitive_context", re.compile(r"\b(?:Elder|youth|participant|patient|student|resident)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\b"), "[REDACTED_PERSON]"),
     ("restricted_knowledge", re.compile(r"\b(?:sacred|ceremonial|restricted knowledge|confidential traditional knowledge|elders only)\b", re.IGNORECASE), "[REDACTED_RESTRICTED_KNOWLEDGE]"),
-    ("community_data_governance", re.compile(r"\b(?:raw interview transcripts?|household-?level data|participant-?level data|confidential community data|unpublished survey data)\b", re.IGNORECASE), "[REDACTED_SENSITIVE_DATA]"),
+    ("sensitive_project_data", re.compile(r"\b(?:raw interview transcripts?|household-?level data|participant-?level data|confidential project data|unpublished survey data)\b", re.IGNORECASE), "[REDACTED_SENSITIVE_DATA]"),
     ("consent_risk", re.compile(r"\b(?:without consent|no consent|pending consent|consent not yet obtained)\b", re.IGNORECASE), "[REDACTED_CONSENT_RISK]"),
 ]
 
@@ -45,8 +45,8 @@ def run_guardrails(text: str, config: GuardrailConfig) -> GuardrailResult:
     if redaction_log:
         add_warning("sensitive_content", "Sensitive or governed content was detected before external analysis.")
 
-    if any(item.category == "community_data_governance" for item in redaction_log):
-        add_warning("possible_restricted_data_governance_issue", "This section may include governed community data that requires additional review.")
+    if any(item.category == "sensitive_project_data" for item in redaction_log):
+        add_warning("possible_restricted_data_issue", "This section may include governed or restricted project data that requires additional review.")
 
     if config.redact_before_llm:
         for match in sorted(redaction_log, key=lambda item: item.start, reverse=True):
