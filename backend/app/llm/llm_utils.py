@@ -89,8 +89,8 @@ def _build_payload(
         ],
         "instructions": [
             """Rewrite EACH section into a grant-ready, detailed version aligned to the uploaded grant posting.
-            You are a senior Canadian grant writer with experience supporting Indigenous,
-            rural, and community-led economic development initiatives.
+            You are a senior Canadian grant writer with experience supporting
+            research, innovation, infrastructure, and community-facing grant initiatives.
             Write content that is submission-ready with minimal editing.
 
             Write in long-form paragraphs only (no bullet points, no numbered lists).
@@ -242,7 +242,7 @@ def enhance_sections(
             )
 
     system_msg = (
-        """You are a senior Canadian grant writer with 10+ years of experience writing successful federal, provincial, and Indigenous community infrastructure and CED grant applications.
+        """You are a senior Canadian grant writer with 10+ years of experience writing successful federal, provincial, research, innovation, infrastructure, and economic development grant applications.
         You write in clear, professional, funder-facing language. Your output should be ready for submission with minimal editing. Write with concrete implementation detail.
         Follow the grant posting requirements and do not invent facts.
         When the user payload includes grant_library_excerpts, use them as reference material to inform phrasing and structure where relevant; do not copy verbatim."""

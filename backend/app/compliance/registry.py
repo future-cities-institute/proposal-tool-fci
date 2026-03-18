@@ -14,34 +14,39 @@ class SectionProfile:
 
 SECTION_PROFILES: List[SectionProfile] = [
     SectionProfile(
-        normalized_name="staff_organization",
-        retrieval_tags=["staff_capacity", "implementation_plan", "community_engagement"],
-        aliases=["staff_organization", "staff organization", "team", "project_team"],
+        normalized_name="project_summary",
+        retrieval_tags=["project_summary", "problem_statement"],
+        aliases=["overview", "summary", "project_summary", "background", "executive_summary"],
     ),
     SectionProfile(
-        normalized_name="community_engagement",
-        retrieval_tags=["community_engagement", "community_benefit", "ethical_research"],
-        aliases=["community_engagement", "engagement", "consultation", "partnerships"],
+        normalized_name="problem_statement",
+        retrieval_tags=["problem_statement", "project_summary"],
+        aliases=["problem", "need", "challenge", "rationale", "context"],
     ),
     SectionProfile(
         normalized_name="implementation_plan",
-        retrieval_tags=["implementation_plan", "evaluation_plan", "sustainability"],
-        aliases=["implementation_plan", "workplan", "project_plan", "activities"],
+        retrieval_tags=["implementation_plan", "risk_management", "deliverables"],
+        aliases=["implementation", "activities", "workplan", "approach", "methods", "project_description"],
+    ),
+    SectionProfile(
+        normalized_name="staff_organization",
+        retrieval_tags=["staff_organization", "implementation_plan"],
+        aliases=["staff", "team", "roles", "staff_organization", "organization", "partnerships"],
     ),
     SectionProfile(
         normalized_name="budget_justification",
-        retrieval_tags=["budget_alignment", "community_benefit", "land_environment"],
-        aliases=["budget", "budget_justification", "financing", "costs"],
-    ),
-    SectionProfile(
-        normalized_name="data_governance",
-        retrieval_tags=["data_governance", "ethical_research", "regulatory_readiness"],
-        aliases=["data_governance", "data_management", "privacy", "ethics"],
+        retrieval_tags=["budget_justification", "program_alignment"],
+        aliases=["budget", "cost", "financial", "financing", "budget_justification"],
     ),
     SectionProfile(
         normalized_name="evaluation_plan",
-        retrieval_tags=["evaluation_plan", "community_benefit", "skills_development"],
-        aliases=["evaluation_plan", "outcomes", "measurement", "monitoring"],
+        retrieval_tags=["evaluation_plan", "sustainability"],
+        aliases=["evaluation", "outcomes", "measurement", "monitoring", "indicators"],
+    ),
+    SectionProfile(
+        normalized_name="sustainability",
+        retrieval_tags=["sustainability", "evaluation_plan"],
+        aliases=["sustainability", "continuation", "long_term", "future"],
     ),
 ]
 
@@ -52,22 +57,11 @@ SECTION_ALIASES: Dict[str, SectionProfile] = {
     for alias in profile.aliases
 }
 
-INUIT_KEYWORDS = {
-    "inuit",
-    "nunavut",
-    "nunavik",
-    "nunatsiavut",
-    "inuvialuit",
-    "inuit nunangat",
-    "iq",
-    "inuit qaujimajatuqangit",
-}
-
 FRAMEWORK_KEYWORDS = {
-    "TCPS2": {"tcps2", "ethics approval", "community welfare"},
-    "OCAP": {"ocap", "ownership", "control", "access", "possession"},
-    "NISR": {"inuit research", "inuit governance", "inuit-led"},
-    "ISC_LEDSP_CORP": {"corp", "ledsp", "eligible costs", "eligible recipient"},
+    "budget": {"budget", "cost", "financial", "eligible", "expense"},
+    "evaluation": {"evaluation", "outcome", "indicator", "monitoring", "measure"},
+    "implementation": {"timeline", "deliverable", "milestone", "implementation", "activity"},
+    "program_fit": {"program", "funding", "eligibility", "objective", "priority"},
 }
 
 
@@ -75,18 +69,20 @@ def normalize_section_name(section_name: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "_", (section_name or "").strip().lower()).strip("_")
     if slug in SECTION_ALIASES:
         return SECTION_ALIASES[slug].normalized_name
-    if "staff" in slug and any(term in slug for term in ["organization", "organisational", "organizational", "team"]):
-        return "staff_organization"
-    if "community" in slug and any(term in slug for term in ["engagement", "consult", "partnership", "relationship"]):
-        return "community_engagement"
-    if any(term in slug for term in ["implementation", "activities", "workplan", "project_plan", "project_description"]):
+    if any(term in slug for term in ["overview", "summary", "background", "executive"]):
+        return "project_summary"
+    if any(term in slug for term in ["problem", "need", "challenge", "rationale", "context"]):
+        return "problem_statement"
+    if any(term in slug for term in ["implementation", "activities", "workplan", "project_plan", "project_description", "methods"]):
         return "implementation_plan"
     if any(term in slug for term in ["budget", "cost", "financial", "financing"]):
         return "budget_justification"
-    if any(term in slug for term in ["evaluation", "outcome", "monitor", "measurement"]):
+    if any(term in slug for term in ["evaluation", "outcome", "monitor", "measurement", "indicator"]):
         return "evaluation_plan"
-    if "data" in slug and any(term in slug for term in ["governance", "management", "privacy", "ownership"]):
-        return "data_governance"
+    if any(term in slug for term in ["staff", "team", "organization", "partner", "roles"]):
+        return "staff_organization"
+    if any(term in slug for term in ["sustainability", "continuation", "future", "scale"]):
+        return "sustainability"
     return slug or "unknown_section"
 
 
@@ -96,11 +92,6 @@ def section_tags_for_name(section_name: str) -> List[str]:
     if profile:
         return profile.retrieval_tags
     return [normalized]
-
-
-def detect_inuit_specific(text: str, section_name: str = "") -> bool:
-    haystack = f"{section_name} {text}".lower()
-    return any(keyword in haystack for keyword in INUIT_KEYWORDS)
 
 
 def infer_framework_tags(text: str) -> List[str]:

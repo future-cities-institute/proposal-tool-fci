@@ -8,6 +8,7 @@ ROOT_DIR = Path(__file__).resolve().parents[3]
 DATA_DIR = ROOT_DIR / "data"
 SOURCE_DOCS_DIR = DATA_DIR / "source_docs"
 PROCESSED_DIR = DATA_DIR / "processed"
+APP_LIBRARY_DIR = ROOT_DIR / "backend" / "app" / "data" / "app_library"
 MANIFEST_PATH = PROCESSED_DIR / "manifests" / "source_manifest.json"
 CHUNKS_PATH = PROCESSED_DIR / "chunks" / "source_chunks.json"
 CHECKS_PATH = PROCESSED_DIR / "compliance_checks" / "checks.json"

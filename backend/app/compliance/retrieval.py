@@ -61,19 +61,13 @@ class LocalHybridRetriever:
 
     def _check_matches_context(self, check: ComplianceCheck, context: SectionContext) -> bool:
         section_match = check.section == context.normalized_section or check.category in context.section_tags
-        if not section_match:
-            return False
-        if context.is_inuit_specific:
-            return True
-        return "Inuit" not in check.community_scope or any(scope != "Inuit" for scope in check.community_scope)
+        framework_match = bool(set(check.framework_tags) & set(context.framework_tags))
+        return section_match or framework_match
 
     def _chunk_matches_context(self, chunk: SourceChunk, context: SectionContext) -> bool:
         section_match = bool(set(chunk.section_tags) & set(context.section_tags)) or context.normalized_section in chunk.section_tags
-        if not section_match:
-            return False
-        if context.is_inuit_specific:
-            return True
-        return "Inuit" not in chunk.community_scope or any(scope != "Inuit" for scope in chunk.community_scope)
+        framework_match = bool(set(chunk.framework_tags) & set(context.framework_tags))
+        return section_match or framework_match
 
     def _score_check(self, check: ComplianceCheck, context: SectionContext, query_tokens: Sequence[str]) -> float:
         text = " ".join(
@@ -89,16 +83,14 @@ class LocalHybridRetriever:
         lexical = _cosineish_score(query_tokens, _tokenize(text))
         priority_bonus = {"core": 0.35, "secondary": 0.15, "low_priority": 0.05}.get(self._priority_from_weight(check.priority_weight), 0.0)
         section_bonus = 0.25 if check.section == context.normalized_section else 0.0
-        inuit_bonus = 0.2 if context.is_inuit_specific and "Inuit" in check.community_scope else 0.0
-        return lexical + priority_bonus + section_bonus + inuit_bonus + check.priority_weight * 0.1
+        return lexical + priority_bonus + section_bonus + check.priority_weight * 0.1
 
     def _score_chunk(self, chunk: SourceChunk, context: SectionContext, query_tokens: Sequence[str]) -> float:
         text = " ".join([chunk.title, chunk.brief_description, chunk.chunk_text, " ".join(chunk.framework_tags)])
         lexical = _cosineish_score(query_tokens, _tokenize(text))
         priority_bonus = {"core": 0.3, "secondary": 0.12, "low_priority": 0.04}.get(chunk.priority_level, 0.0)
         section_bonus = 0.2 if bool(set(chunk.section_tags) & set(context.section_tags)) else 0.0
-        inuit_bonus = 0.2 if context.is_inuit_specific and "Inuit" in chunk.community_scope else 0.0
-        return lexical + priority_bonus + section_bonus + inuit_bonus
+        return lexical + priority_bonus + section_bonus
 
     @staticmethod
     def _priority_from_weight(weight: float) -> str:

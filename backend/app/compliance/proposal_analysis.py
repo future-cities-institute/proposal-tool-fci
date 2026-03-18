@@ -23,7 +23,7 @@ from backend.app.compliance.proposal_models import (
     ProposalSection,
     ProposalSectionRewriteResponse,
 )
-from backend.app.compliance.registry import detect_inuit_specific, normalize_section_name
+from backend.app.compliance.registry import normalize_section_name
 from backend.app.compliance.service import ComplianceEvaluationService
 
 
@@ -34,7 +34,7 @@ CATEGORY_LABELS = {
     "content": "Content",
     "sections": "Sections",
     "funding_fit": "Funding Fit",
-    "indigenous_governance_ethics": "Indigenous Governance & Ethics",
+    "proposal_quality": "Proposal Quality & Risk",
 }
 
 
@@ -51,10 +51,10 @@ METRIC_SPECS = [
     ("eligibility_requirements_fit", "Eligibility / Requirements Fit", "funding_fit"),
     ("budget_alignment", "Budget Alignment", "funding_fit"),
     ("deliverables_activities_fit", "Deliverables / Activities Fit", "funding_fit"),
-    ("community_engagement", "Community Engagement", "indigenous_governance_ethics"),
-    ("ocap_data_governance", "OCAP / Data Governance", "indigenous_governance_ethics"),
-    ("tcps2_ethical_research", "TCPS2 / Ethical Research Alignment", "indigenous_governance_ethics"),
-    ("inuit_specific_alignment", "Inuit-specific Alignment / IQ Principles", "indigenous_governance_ethics"),
+    ("stakeholder_alignment", "Stakeholder / Partner Alignment", "proposal_quality"),
+    ("evaluation_readiness", "Evaluation Readiness", "proposal_quality"),
+    ("risk_feasibility", "Risk & Feasibility", "proposal_quality"),
+    ("sustainability_planning", "Sustainability / Continuation Planning", "proposal_quality"),
 ]
 
 
@@ -335,14 +335,14 @@ def _build_metric_issues(metric_id: str, label: str, sections: List[ProposalSect
             issues.append(_generic_issue(metric_id, label, section, "warning", 72, "Structural readiness is uneven in this section."))
         elif metric_id == "budget_alignment" and (normalized == "budget_justification" or "budget" in section.title.lower()):
             issues.extend(_issues_from_gaps(metric_id, label, section, category_filter={"budget_alignment"}))
-        elif metric_id == "community_engagement":
-            issues.extend(_issues_from_gaps(metric_id, label, section, category_filter={"community_engagement"}))
-        elif metric_id == "ocap_data_governance":
-            issues.extend(_issues_from_gaps(metric_id, label, section, category_filter={"data_governance"}))
-        elif metric_id == "tcps2_ethical_research":
-            issues.extend(_issues_from_gaps(metric_id, label, section, category_filter={"ethical_research"}))
-        elif metric_id == "inuit_specific_alignment" and detect_inuit_specific(text, section.title):
-            issues.extend(_issues_from_gaps(metric_id, label, section, category_filter={"iq_collaboration", "iq_service_to_community", "iq_skills_development", "community_benefit"}))
+        elif metric_id == "stakeholder_alignment" and normalized in {"staff_organization", "implementation_plan", "project_summary"} and not re.search(r"\b(partner|partnering|collaborat|stakeholder|team|lead|responsib)", text.lower()):
+            issues.append(_generic_issue(metric_id, label, section, "warning", 72, "This section would benefit from clearer partner, stakeholder, or team-role alignment."))
+        elif metric_id == "evaluation_readiness" and normalized in {"evaluation_plan", "implementation_plan"} and not re.search(r"\b(evaluation|measure|indicator|monitor|report|track)\b", text.lower()):
+            issues.append(_generic_issue(metric_id, label, section, "warning", 74, "The section does not yet explain how progress or success will be assessed."))
+        elif metric_id == "risk_feasibility" and normalized in {"implementation_plan", "project_summary"} and not re.search(r"\b(risk|mitigat|feasib|constraint|barrier|contingency)\b", text.lower()):
+            issues.append(_generic_issue(metric_id, label, section, "info", 60, "Feasibility constraints or mitigation steps are not yet obvious in this section."))
+        elif metric_id == "sustainability_planning" and normalized in {"evaluation_plan", "implementation_plan", "project_summary"} and not re.search(r"\b(sustainab|continuation|long-term|future|scale|maintain)\b", text.lower()):
+            issues.append(_generic_issue(metric_id, label, section, "info", 62, "The section would be stronger with a clearer continuation or sustainability plan."))
         elif metric_id == "quantifiable_impact" and not re.search(r"\b\d+[%+]?\b", text):
             issues.append(_generic_issue(metric_id, label, section, "warning", 76, "This section lacks concrete measures, targets, or numbers."))
         elif metric_id == "clarity_specificity" and _has_vague_language(text):
@@ -451,10 +451,10 @@ def _metric_description(metric_id: str, label: str) -> str:
         "eligibility_requirements_fit": "Looks for explicit evidence that the proposal fits the program rules and priorities.",
         "budget_alignment": "Checks whether costs are clearly tied to eligible project activities.",
         "deliverables_activities_fit": "Evaluates whether deliverables, activities, and implementation details are concrete.",
-        "community_engagement": "Assesses whether community partners have meaningful roles in the work.",
-        "ocap_data_governance": "Checks how the draft handles ownership, access, control, and data governance expectations.",
-        "tcps2_ethical_research": "Assesses ethical research framing and respectful partnership language.",
-        "inuit_specific_alignment": "Applies Inuit-specific governance and IQ expectations when the proposal is Inuit-focused.",
+        "stakeholder_alignment": "Assesses whether key partners, collaborators, and delivery roles are clearly aligned.",
+        "evaluation_readiness": "Checks whether the draft explains how progress, results, or success will be measured.",
+        "risk_feasibility": "Highlights whether the proposal addresses major delivery risks or feasibility constraints.",
+        "sustainability_planning": "Assesses whether longer-term continuation or sustainability is described where relevant.",
     }
     return descriptions.get(metric_id, f"Evaluates {label.lower()}.")
 

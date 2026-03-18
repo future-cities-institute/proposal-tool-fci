@@ -8,19 +8,19 @@ from backend.app.compliance.models import RetrievedContext, SectionContext
 
 def build_compliance_prompt(context: SectionContext, retrieved: RetrievedContext) -> Dict[str, str]:
     system_prompt = (
-        "You evaluate one grant proposal section at a time for substantive compliance gaps only. "
-        "Use only the retrieved checks and supporting excerpts. Do not invent requirements. "
+        "You evaluate one grant proposal section at a time for substantive grant-writing gaps only. "
+        "Use only the retrieved checks and supporting excerpts plus standard grant-writing judgment. "
+        "Do not invent funder-specific rules that are not implied by the section or the retrieved material. "
         "Do not output warnings for incompleteness, missing sections, privacy, or placeholders. "
-        "Support TCPS2, OCAP, Inuit governance, Inuit Qaujimajatuqangit checks when relevant, "
-        "and funding/program requirements when relevant. Return valid JSON only."
+        "Focus on practical grant quality: clarity, implementation readiness, measurable outcomes, budget rationale, "
+        "staffing, evaluation, sustainability, risk handling, and program fit. Return valid JSON only."
     )
 
     payload: Dict[str, Any] = {
-        "task": "Evaluate one proposal section for substantive compliance gaps.",
+        "task": "Evaluate one proposal section for substantive grant quality gaps.",
         "section_name": context.section_name,
         "normalized_section": context.normalized_section,
         "section_text": context.section_text,
-        "is_inuit_specific": context.is_inuit_specific,
         "framework_tags": context.framework_tags,
         "retrieved_checks": [item.model_dump() for item in retrieved.checks],
         "supporting_excerpts": [item.model_dump() for item in retrieved.excerpts],
@@ -41,8 +41,8 @@ def build_compliance_prompt(context: SectionContext, retrieved: RetrievedContext
         "instructions": [
             "Evaluate one proposal section only.",
             "Use only the retrieved checks and supporting excerpts.",
-            "Do not invent requirements or policy expectations not present in the retrieved material.",
-            "Only output substantive compliance gaps.",
+            "Do not invent policy expectations or specialized governance rules not present in the retrieved material.",
+            "Only output substantive grant quality gaps.",
             "Keep recommendations actionable and concise.",
             "If there are no substantive compliance gaps, return {\"compliance_gaps\": []}.",
         ],

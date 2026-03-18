@@ -11,7 +11,7 @@ from backend.app.compliance.models import (
     ProposalEvaluationResponse,
     SectionContext,
 )
-from backend.app.compliance.registry import detect_inuit_specific, infer_framework_tags, normalize_section_name, section_tags_for_name
+from backend.app.compliance.registry import infer_framework_tags, normalize_section_name, section_tags_for_name
 from backend.app.compliance.retrieval import LocalHybridRetriever
 from backend.app.compliance.scoring import score_section
 from backend.app.compliance.warnings_engine import build_warnings, is_evaluable
@@ -56,15 +56,14 @@ class ComplianceEvaluationService:
             )
 
         normalized_section = normalize_section_name(request.section_name)
-        inuit_specific = detect_inuit_specific(guardrail_result.sanitized_text, request.section_name)
         section_context = SectionContext(
             section_name=request.section_name,
             section_text=guardrail_result.sanitized_text,
             normalized_section=normalized_section,
             section_tags=section_tags_for_name(request.section_name),
-            community_scope=["Inuit"] if inuit_specific else ["First Nations", "Inuit", "Metis"],
+            community_scope=["General"],
             framework_tags=infer_framework_tags(guardrail_result.sanitized_text),
-            is_inuit_specific=inuit_specific,
+            is_inuit_specific=False,
         )
         retrieved = self.retriever.retrieve(
             section_context,

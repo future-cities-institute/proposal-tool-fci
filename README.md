@@ -1,9 +1,17 @@
-# CED Suite
+# Proposal Tool FCI
 
 AI-assisted grant proposal workspace with:
 - A FastAPI backend for parsing grant calls, drafting proposal content, and export
 - A Next.js frontend for the end-to-end proposal workflow
 - A local RAG pipeline backed by Chroma for retrieval over proposal/program documents
+
+## Repo Note
+
+This repository is the permanently independent FCI variant of the original `ced-suite` project.
+
+- Initialized from `ced-suite` `main`
+- Created as a separate private repository for FCI-specific modifications
+- Changes in this repo are intended to diverge independently from the original project over time
 
 ## What This Repo Contains
 
@@ -32,8 +40,8 @@ AI-assisted grant proposal workspace with:
 ### 1. Clone and enter repo
 
 ```bash
-git clone https://github.com/praveenachen/ced-suite.git
-cd ced-suite
+git clone https://github.com/cedsuite-internal/proposal-tool-fci.git
+cd proposal-tool-fci
 ```
 
 ### 2. Set up Python environment
