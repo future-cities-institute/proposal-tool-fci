@@ -45,7 +45,7 @@ export function ProposalSections({
             <div>
               <CardTitle>Proposal requirements</CardTitle>
               <CardDescription className="mt-1">
-                Sections we extracted from the grant posting. You can add community info next
+                Sections we extracted from the funding package. You can add project info next
                 and we&apos;ll generate content for each.
               </CardDescription>
             </div>
@@ -187,7 +187,7 @@ export function ProposalSections({
               Back
             </Button>
             <Button onClick={onNext}>
-              Continue to community info
+              Continue to project info
               <ArrowRight className="ml-2 h-4 w-4" />
             </Button>
           </div>

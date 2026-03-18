@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import Link from "next/link";
 import {
-  type CommunityProfile,
+  type ProjectProfile,
   type ComplianceGap,
   type ComplianceSummary,
   type ComplianceWarning,
@@ -54,7 +54,7 @@ export function ReportView({
   enhanced: Record<string, string>;
   validation: ComplianceSummary | null;
   requirements: Requirements;
-  profile: CommunityProfile;
+  profile: ProjectProfile;
   onContinueToExport: (sections: DraftSection[]) => void;
 }) {
   const sections = draft.sections || [];
@@ -337,7 +337,7 @@ export function ReportView({
         </CardHeader>
         <CardContent>
           <p className="text-sm text-muted-foreground">
-            {draft.meta?.community_name} · {draft.meta?.grant_name} · ${summaryBudget}
+            {draft.meta?.project_title || profile.project_title} · {draft.meta?.grant_name} · ${summaryBudget}
           </p>
         </CardContent>
       </Card>
@@ -443,7 +443,7 @@ export function ReportView({
                           setSectionState(sec.key, (s) => ({ ...s, prompt: e.target.value }))
                         }
                         rows={4}
-                        placeholder="Describe what to change in this section, for example: clarify community involvement and include project duration."
+                        placeholder="Describe what to change in this section, for example: clarify the implementation plan and add project timing."
                       />
                       <Button
                         size="sm"

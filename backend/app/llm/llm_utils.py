@@ -62,18 +62,27 @@ def _build_payload(
 
     payload = {
         "grant_name": grant_name,
-        "community_profile": {
-            "community_name": profile.get("community_name", ""),
+        "project_profile": {
+            "project_title": profile.get("project_title", ""),
+            "funding_opportunity": profile.get("funding_opportunity", ""),
+            "applicant_organization": profile.get("applicant_organization", ""),
+            "project_lead": profile.get("project_lead", ""),
             "region": profile.get("region", ""),
-            "local_priority": profile.get("local_priority", ""),
+            "project_summary": profile.get("project_summary", ""),
+            "problem_statement": profile.get("problem_statement", ""),
+            "objectives": profile.get("objectives", ""),
+            "target_beneficiaries": profile.get("target_beneficiaries", ""),
+            "key_activities": profile.get("key_activities", ""),
+            "deliverables": profile.get("deliverables", ""),
+            "expected_outcomes": profile.get("expected_outcomes", ""),
             "timeline": profile.get("timeline", ""),
-            "challenges": profile.get("challenges", ""),
-            "strengths": profile.get("strengths", ""),
             "partners": profile.get("partners", ""),
-            "evidence_note": (profile.get("evidence_note") or "").strip(),
-            "indicators_before": profile.get("indicators_before", {}) or {},
-            "indicators_after": profile.get("indicators_after", {}) or {},
-            "scenario": profile.get("scenario", {}) or {},
+            "other_funding_sources": profile.get("other_funding_sources", ""),
+            "evaluation_plan": profile.get("evaluation_plan", ""),
+            "risks_mitigation": profile.get("risks_mitigation", ""),
+            "notes": profile.get("notes", ""),
+            "supporting_context": (profile.get("supporting_context") or "").strip(),
+            "supporting_documents": profile.get("supporting_documents", []) or [],
             "requested_budget": profile.get("requested_budget", None),
         },
         "requirements_text_snippet": raw_req_text,
@@ -113,13 +122,16 @@ def _build_payload(
             Add practical implementation detail where appropriate, including:
             - phased activities (e.g., planning → implementation → evaluation),
             - who is responsible for what,
-            - how community engagement will occur,
+            - how partners or stakeholders are involved,
             - and key risks with reasonable mitigation approaches.
 
             Follow standard Canadian grant application norms:
             - clearly distinguish needs, activities, outputs, and outcomes,
             - describe feasibility and readiness,
             - and ensure alignment with funder priorities stated in the application.
+
+            When supporting_context or supporting_documents are provided, use them as extra factual context
+            for project details, constraints, implementation specifics, and language alignment.
 
             Respect any provided word_limit for each section where possible.
             Prioritize clarity and completeness over verbosity.
@@ -226,7 +238,7 @@ def enhance_sections(
             or ""
         )
         raw_req = (requirements.get("raw_text") or "")[:2000]
-        rag_query = f"{grant_name}\n\n{raw_req}".strip() or "grant application community economic development"
+        rag_query = f"{grant_name}\n\n{raw_req}".strip() or "grant application project development"
         rag_context = _get_rag_context(
             query=rag_query,
             top_k=rag_top_k,
@@ -373,7 +385,7 @@ def rewrite_section_with_instruction(
             "current_text": current_text or "",
         },
         "instruction": (instruction or "").strip(),
-        "community_profile": profile,
+        "project_profile": profile,
         "requirements_text_snippet": (requirements.get("raw_text") or "")[:3000],
         "rag_use_case": use_case_norm,
         "grant_library_excerpts": excerpts,

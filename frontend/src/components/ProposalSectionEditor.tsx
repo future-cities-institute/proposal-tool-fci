@@ -126,7 +126,7 @@ export function ProposalSectionEditor({
                 </Button>
                 <Button
                   variant="outline"
-                  onClick={() => setInstruction("Strengthen funder alignment and clarify community benefit.")}
+                  onClick={() => setInstruction("Strengthen funder alignment and clarify project value.")}
                 >
                   Improve alignment
                 </Button>

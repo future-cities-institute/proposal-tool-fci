@@ -69,7 +69,7 @@ export default function HomePage() {
       {/* Header */}
       <header className="relative z-10 border-b border-border bg-card/80 backdrop-blur-sm">
         <div className="container mx-auto flex h-14 items-center justify-between px-4">
-          <span className="font-semibold text-foreground">Community Grant Assistant</span>
+          <span className="font-semibold text-foreground">Proposal Tool FCI</span>
           <ThemeToggle showLabel />
         </div>
       </header>
@@ -89,7 +89,7 @@ export default function HomePage() {
             <Sparkles className="h-8 w-8 text-primary" />
           </motion.div>
           <motion.h1 variants={item} className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
-            Community Grant Assistant
+            Proposal Tool FCI
           </motion.h1>
           <motion.h2
             variants={item}
@@ -98,8 +98,8 @@ export default function HomePage() {
             Funding-Ready Proposals, Faster
           </motion.h2>
           <motion.p variants={item} className="mt-2 max-w-xl text-muted-foreground">
-            AI-powered grant proposal builder for communities. Get expert guidance through
-            interactive workflows and intelligent document analysis.
+            AI-powered grant proposal builder for FCI. Get expert guidance through
+            structured workflows and intelligent document analysis.
           </motion.p>
           <motion.div
             variants={item}
@@ -216,7 +216,7 @@ export default function HomePage() {
                 </div>
                 <CardTitle className="text-xl">Start New Proposal</CardTitle>
                 <CardDescription>
-                  Create a professional grant proposal from scratch. Our AI assistant will
+                    Create a professional grant proposal from scratch. The workflow will
                   guide you through each section with guided prompts and smart suggestions.
                 </CardDescription>
               </CardHeader>
@@ -229,7 +229,7 @@ export default function HomePage() {
                 </Link>
                 <ul className="space-y-2 text-sm text-muted-foreground">
                   {[
-                    "Guided assistant workflow",
+                    "Structured project intake workflow",
                     "5-section structured workflow",
                     "RAG-based smart suggestions",
                   ].map((t) => (
@@ -253,14 +253,14 @@ export default function HomePage() {
         >
           {[
             {
-              title: "RAG Technology",
-              desc: "Upload your community documents for context-aware proposal generation",
+              title: "Proposal Library",
+              desc: "Reuse insights from past proposal materials to strengthen new drafts",
               icon: Database,
               color: "bg-cyan-500/15 text-cyan-400",
             },
             {
               title: "GPT-5 mini Powered",
-              desc: "Advanced AI understands Indigenous and Northern community context",
+              desc: "Advanced AI supports proposal drafting, editing, and document analysis",
               icon: Cpu,
               color: "bg-blue-500/15 text-blue-400",
             },
@@ -286,9 +286,9 @@ export default function HomePage() {
         </motion.div>
 
         <p className="mt-12 text-center text-sm text-muted-foreground">
-          Designed specifically for small Northern and Indigenous communities.
+          Designed for FCI proposal development workflows.
           <br />
-          Works offline/low-bandwidth with saved progress.
+          Supports draft generation, improvement, and export in one place.
         </p>
       </main>
     </div>

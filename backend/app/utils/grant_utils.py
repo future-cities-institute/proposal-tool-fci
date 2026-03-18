@@ -1,21 +1,22 @@
-from typing import Dict, Any, List
+from typing import Any, Dict, List
+
 
 def fit_programs(local_priority: str, programs: list[dict]) -> list[dict]:
-    # keep your existing logic
-    # (not rewriting here since you already have it working)
     scored = []
     pr = (local_priority or "").lower()
-    for p in programs:
-        focus = [str(x).lower() for x in p.get("focus", [])]
-        score = 1 if any(pr in f or f in pr for f in focus) else 0
+    for program in programs:
+        focus = [str(x).lower() for x in program.get("focus", [])]
+        score = 1 if any(pr in item or item in pr for item in focus) else 0
         if score:
-            scored.append(p)
+            scored.append(program)
     return scored
 
-def generate_proposal_from_requirements(profile: Dict[str, Any], requirements: Dict[str, Any], requested_budget: int) -> Dict[str, Any]:
+
+def generate_proposal_from_requirements(
+    profile: Dict[str, Any], requirements: Dict[str, Any], requested_budget: int
+) -> Dict[str, Any]:
     """
-    Generates a draft that follows the uploaded requirements section list.
-    This is the key shift away from a generic template.
+    Generates a baseline draft that follows the uploaded requirements section list.
     """
     sections_out: List[Dict[str, str]] = []
 
@@ -31,51 +32,91 @@ def generate_proposal_from_requirements(profile: Dict[str, Any], requirements: D
             requested_budget=requested_budget,
         )
 
-        sections_out.append({
-            "key": key,
-            "title": title,
-            "body": body,
-            "guidance": guidance,
-        })
+        sections_out.append(
+            {
+                "key": key,
+                "title": title,
+                "body": body,
+                "guidance": guidance,
+            }
+        )
 
     return {
         "meta": {
-            "community_name": profile.get("community_name"),
-            "local_priority": profile.get("local_priority"),
+            "project_title": profile.get("project_title") or profile.get("community_name"),
+            "applicant_organization": profile.get("applicant_organization"),
             "requested_budget": requested_budget,
             "grant_name": requirements.get("grant_name", ""),
         },
-        "sections": sections_out
+        "sections": sections_out,
     }
 
-def _baseline_section_writer(title: str, guidance: str, profile: Dict[str, Any], requested_budget: int) -> str:
+
+def _baseline_section_writer(
+    title: str, guidance: str, profile: Dict[str, Any], requested_budget: int
+) -> str:
     """
     Non-LLM baseline text. The LLM can polish later.
     """
-    c = profile.get("community_name", "")
+    project_title = profile.get("project_title") or profile.get("community_name", "")
+    applicant = profile.get("applicant_organization", "")
+    lead = profile.get("project_lead", "")
     region = profile.get("region", "")
-    priority = profile.get("local_priority", "")
-    challenges = profile.get("challenges", "")
-    strengths = profile.get("strengths", "")
+    problem_statement = profile.get("problem_statement") or profile.get("local_priority", "")
+    project_summary = profile.get("project_summary") or profile.get("strengths", "")
+    objectives = profile.get("objectives", "")
+    beneficiaries = profile.get("target_beneficiaries", "")
+    activities = profile.get("key_activities", "")
+    deliverables = profile.get("deliverables", "")
+    expected_outcomes = profile.get("expected_outcomes", "")
     partners = profile.get("partners", "")
     timeline = profile.get("timeline", "")
+    evaluation = profile.get("evaluation_plan", "")
+    risks = profile.get("risks_mitigation", "")
+    notes = profile.get("notes", "")
+    supporting_context = profile.get("supporting_context") or profile.get("evidence_note", "")
 
-    base = []
+    base: List[str] = []
 
-    # Always anchor to community + priority
-    base.append(f"{c} ({region}) is seeking ${requested_budget:,} to address {priority}.")
+    opener = applicant or "The applicant"
+    if project_title:
+        opener += f" is requesting ${requested_budget:,} to deliver {project_title}"
+    else:
+        opener += f" is requesting ${requested_budget:,} to deliver this project"
+    if region:
+        opener += f" in {region}"
+    opener += "."
+    base.append(opener)
 
-    # Add detail when available
-    if challenges:
-        base.append(f"Local context: {challenges}")
-    if strengths:
-        base.append(f"Community strengths/assets: {strengths}")
+    if problem_statement:
+        base.append(f"Problem or opportunity: {problem_statement}")
+    if project_summary:
+        base.append(f"Project summary: {project_summary}")
+    if objectives:
+        base.append(f"Objectives: {objectives}")
+    if beneficiaries:
+        base.append(f"Target users or beneficiaries: {beneficiaries}")
+    if activities:
+        base.append(f"Key activities: {activities}")
+    if deliverables:
+        base.append(f"Deliverables: {deliverables}")
+    if expected_outcomes:
+        base.append(f"Expected outcomes: {expected_outcomes}")
     if partners:
         base.append(f"Partners and roles: {partners}")
     if timeline:
         base.append(f"Timeline: {timeline}")
+    if evaluation:
+        base.append(f"Evaluation approach: {evaluation}")
+    if risks:
+        base.append(f"Risks and mitigation: {risks}")
+    if lead:
+        base.append(f"Project lead: {lead}")
+    if notes:
+        base.append(f"Additional notes: {notes}")
+    if supporting_context:
+        base.append(f"Supporting context: {supporting_context[:2200]}")
 
-    # Use any extracted guidance as “what the funder is asking for”
     if guidance:
         base.append("")
         base.append("Application guidance (what this section should cover):")

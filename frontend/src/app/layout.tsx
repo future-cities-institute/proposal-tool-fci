@@ -6,8 +6,8 @@ import { Providers } from "@/components/Providers";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Community Grant Assistant",
-  description: "AI-powered grant proposal builder for communities.",
+  title: "Proposal Tool FCI",
+  description: "AI-powered grant proposal builder for FCI.",
 };
 
 export default function RootLayout({

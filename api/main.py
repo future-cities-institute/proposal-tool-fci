@@ -50,16 +50,40 @@ app.add_middleware(
 
 
 # ---------- Pydantic models for request/response ----------
-class CommunityProfile(BaseModel):
-    community_name: str = ""
+class SupportingDocument(BaseModel):
+    file_name: str
+    raw_text: str = ""
+
+
+class ProjectProfile(BaseModel):
+    project_title: str = ""
+    funding_opportunity: str = ""
+    applicant_organization: str = ""
+    project_lead: str = ""
     region: str = ""
-    local_priority: str = ""
+    project_summary: str = ""
+    problem_statement: str = ""
+    objectives: str = ""
+    target_beneficiaries: str = ""
+    key_activities: str = ""
+    deliverables: str = ""
+    expected_outcomes: str = ""
     timeline: str = ""
+    partners: str = ""
+    requested_budget: Optional[int] = None
+    other_funding_sources: str = ""
+    evaluation_plan: str = ""
+    risks_mitigation: str = ""
+    notes: str = ""
+    supporting_context: str = ""
+    supporting_documents: List[SupportingDocument] = []
+
+    # Compatibility fields retained for older internal utilities.
+    community_name: str = ""
+    local_priority: str = ""
     challenges: str = ""
     strengths: str = ""
-    partners: str = ""
     evidence_note: str = ""
-    requested_budget: Optional[int] = None
     indicators_before: Optional[Dict[str, Any]] = None
     indicators_after: Optional[Dict[str, Any]] = None
     scenario: Optional[Dict[str, Any]] = None
@@ -85,7 +109,7 @@ class RequirementsBody(BaseModel):
 
 
 class GenerateDraftRequest(BaseModel):
-    profile: CommunityProfile
+    profile: ProjectProfile
     requirements: Dict[str, Any]  # full requirements as returned by parse
     requested_budget: int = Field(..., ge=0)
 
@@ -120,9 +144,10 @@ class ExportSection(BaseModel):
 
 class ExportDraftPdfRequest(BaseModel):
     grant_name: str = ""
-    community_name: str = ""
+    project_title: str = ""
+    applicant_organization: str = ""
     region: str = ""
-    local_priority: str = ""
+    project_summary: str = ""
     requested_budget: Optional[int] = None
     sections: List[ExportSection] = []
 
@@ -210,9 +235,10 @@ def _render_pdf(body: ExportDraftPdfRequest) -> bytes:
     draw_line("Grant Proposal", font="Helvetica-Bold", size=22, extra_gap=8)
     if body.grant_name:
         draw_line(body.grant_name, font="Helvetica-Bold", size=14, extra_gap=6)
-    draw_line(f"Community: {body.community_name or 'N/A'}", font="Helvetica", size=11)
+    draw_line(f"Project: {body.project_title or 'N/A'}", font="Helvetica", size=11)
+    draw_line(f"Applicant: {body.applicant_organization or 'N/A'}", font="Helvetica", size=11)
     draw_line(f"Region: {body.region or 'N/A'}", font="Helvetica", size=11)
-    draw_line(f"Local Priority: {body.local_priority or 'N/A'}", font="Helvetica", size=11)
+    draw_line(f"Summary: {body.project_summary or 'N/A'}", font="Helvetica", size=11)
     if body.requested_budget is not None:
         draw_line(
             f"Requested Funding: ${body.requested_budget:,.0f}",
@@ -247,9 +273,10 @@ def _render_docx(body: ExportDraftDocxRequest) -> bytes:
     document.add_heading("Grant Proposal", level=0)
     if body.grant_name:
         document.add_paragraph(body.grant_name)
-    document.add_paragraph(f"Community: {body.community_name or 'N/A'}")
+    document.add_paragraph(f"Project: {body.project_title or 'N/A'}")
+    document.add_paragraph(f"Applicant: {body.applicant_organization or 'N/A'}")
     document.add_paragraph(f"Region: {body.region or 'N/A'}")
-    document.add_paragraph(f"Local Priority: {body.local_priority or 'N/A'}")
+    document.add_paragraph(f"Summary: {body.project_summary or 'N/A'}")
     if body.requested_budget is not None:
         document.add_paragraph(f"Requested Funding: ${body.requested_budget:,.0f}")
     document.add_paragraph(f"Generated: {date.today().isoformat()}")
@@ -410,12 +437,17 @@ async def parse_grant(file: UploadFile = File(...)):
 
 @app.post("/api/generate-draft")
 def generate_draft(body: GenerateDraftRequest):
-    """Generate a baseline draft from community profile and requirements."""
+    """Generate a baseline draft from project info and extracted requirements."""
     try:
         from backend.app.utils.grant_utils import generate_proposal_from_requirements
     except ImportError as e:
         raise HTTPException(status_code=500, detail=f"Backend import error: {e}")
     profile = body.profile.model_dump()
+    profile.setdefault("community_name", profile.get("project_title", ""))
+    profile.setdefault("local_priority", profile.get("problem_statement", ""))
+    profile.setdefault("challenges", profile.get("problem_statement", ""))
+    profile.setdefault("strengths", profile.get("project_summary", ""))
+    profile.setdefault("evidence_note", profile.get("supporting_context", ""))
     requirements = body.requirements
     budget = body.requested_budget
     draft = generate_proposal_from_requirements(profile=profile, requirements=requirements, requested_budget=budget)
@@ -480,7 +512,7 @@ def export_draft_pdf(body: ExportDraftPdfRequest):
         raise HTTPException(status_code=400, detail="At least one section is required for export.")
 
     pdf_bytes = _render_pdf(body)
-    base = _safe_filename(body.community_name or body.grant_name or "grant_proposal")
+    base = _safe_filename(body.project_title or body.grant_name or "grant_proposal")
     filename = f"{base}_proposal.pdf"
     return StreamingResponse(
         BytesIO(pdf_bytes),
@@ -496,7 +528,7 @@ def export_draft_docx(body: ExportDraftDocxRequest):
         raise HTTPException(status_code=400, detail="At least one section is required for export.")
 
     docx_bytes = _render_docx(body)
-    base = _safe_filename(body.community_name or body.grant_name or "grant_proposal")
+    base = _safe_filename(body.project_title or body.grant_name or "grant_proposal")
     filename = f"{base}_proposal.docx"
     return StreamingResponse(
         BytesIO(docx_bytes),

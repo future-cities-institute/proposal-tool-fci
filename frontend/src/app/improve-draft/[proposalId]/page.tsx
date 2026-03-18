@@ -381,9 +381,10 @@ export default function ImproveDraftPage({ params }: { params: { proposalId: str
     if (!workingAnalysis) return;
     const payload = {
       grant_name: workingAnalysis.analysis.file_name,
-      community_name: "",
+      project_title: workingAnalysis.analysis.file_name.replace(/\.[^.]+$/, ""),
+      applicant_organization: "",
       region: "",
-      local_priority: "",
+      project_summary: "",
       sections: sections.map((section) => ({ key: section.key, title: section.title, body: section.body })),
     };
     const blob = format === "pdf" ? await exportDraftPdf(payload) : await exportDraftDocx(payload);

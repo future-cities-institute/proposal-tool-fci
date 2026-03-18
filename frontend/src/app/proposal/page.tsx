@@ -22,13 +22,14 @@ import {
   enhanceDraft,
   evaluateDraftCompliance,
   type Requirements,
-  type CommunityProfile,
+  type ProjectProfile,
   type Draft,
   type DraftSection,
   type ComplianceSummary,
   exportDraftPdf,
+  exportDraftDocx,
 } from "@/lib/api";
-import { CommunityForm } from "@/components/CommunityForm";
+import { ProjectInfoForm } from "@/components/ProjectInfoForm";
 import { ProposalSections } from "@/components/ProposalSections";
 import { ReportView } from "@/components/ReportView";
 import { cn } from "@/lib/utils";
@@ -37,7 +38,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 const STEPS = [
   { id: 1, label: "Upload grant package" },
   { id: 2, label: "Review sections" },
-  { id: 3, label: "Community info" },
+  { id: 3, label: "Project info" },
   { id: 4, label: "Generate report" },
   { id: 5, label: "Export draft" },
 ];
@@ -46,7 +47,7 @@ export default function ProposalPage() {
   const [step, setStep] = useState(1);
   const [grantFile, setGrantFile] = useState<File | null>(null);
   const [requirements, setRequirements] = useState<Requirements | null>(null);
-  const [profile, setProfile] = useState<CommunityProfile | null>(null);
+  const [profile, setProfile] = useState<ProjectProfile | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [enhanced, setEnhanced] = useState<Record<string, string> | null>(null);
   const [validation, setValidation] = useState<ComplianceSummary | null>(null);
@@ -54,28 +55,30 @@ export default function ProposalPage() {
   const [exportError, setExportError] = useState<string>("");
 
   const exportMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (format: "pdf" | "docx") => {
       if (!profile || !requirements || finalSections.length === 0) {
         throw new Error("No finalized draft content to export.");
       }
-      return exportDraftPdf({
+      const payload = {
         grant_name: requirements.grant_name || "",
-        community_name: profile.community_name || "",
+        project_title: profile.project_title || "",
+        applicant_organization: profile.applicant_organization || "",
         region: profile.region || "",
-        local_priority: profile.local_priority || "",
+        project_summary: profile.project_summary || "",
         requested_budget: profile.requested_budget,
         sections: finalSections.map((s) => ({
           key: s.key,
           title: s.title,
           body: s.body,
         })),
-      });
+      };
+      return format === "docx" ? exportDraftDocx(payload) : exportDraftPdf(payload);
     },
     onSuccess: (blob) => {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "grant_proposal.pdf";
+      a.download = exportMutation.variables === "docx" ? "grant_proposal.docx" : "grant_proposal.pdf";
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -101,7 +104,7 @@ export default function ProposalPage() {
       requirements: r,
       budget,
     }: {
-      profile: CommunityProfile;
+      profile: ProjectProfile;
       requirements: Requirements;
       budget: number;
     }) => {
@@ -142,7 +145,7 @@ export default function ProposalPage() {
   );
 
   const handleGenerate = useCallback(
-    (formProfile: CommunityProfile & { requested_budget: number }) => {
+    (formProfile: ProjectProfile & { requested_budget: number }) => {
       if (!requirements) return;
       setProfile(formProfile);
       generateMutation.mutate({
@@ -215,10 +218,10 @@ export default function ProposalPage() {
             Home
           </Link>
           <div className="flex-1">
-            <h1 className="font-semibold text-foreground">Grant Proposal Builder</h1>
+            <h1 className="font-semibold text-foreground">FCI Proposal Builder</h1>
             {grantFile && (
               <p className="text-xs text-muted-foreground">
-                Improving: {grantFile.name}
+                Funding package: {grantFile.name}
               </p>
             )}
           </div>
@@ -282,11 +285,11 @@ export default function ProposalPage() {
                   <div className="flex h-14 w-14 items-center justify-center rounded-full bg-primary/10">
                     <Upload className="h-7 w-7 text-primary" />
                   </div>
-                  <CardTitle>Upload grant application package</CardTitle>
-                  <CardDescription>
-                    Upload the grant posting (PDF, DOCX, or TXT). We&apos;ll extract key
-                    sections and requirements so the AI can align your proposal.
-                  </CardDescription>
+                <CardTitle>Upload funding opportunity package</CardTitle>
+                <CardDescription>
+                    Upload the funding call, application guide, or grant package (PDF, DOCX, or TXT). We&apos;ll extract key
+                    sections and requirements to guide proposal drafting.
+                </CardDescription>
                 </CardHeader>
                 <CardContent>
                   <div
@@ -300,7 +303,7 @@ export default function ProposalPage() {
                       <>
                         <FileUp className="mb-4 h-12 w-12 text-muted-foreground" />
                         <p className="mb-2 font-medium text-foreground">
-                          Drag & drop your grant posting here
+                          Drag & drop your funding package here
                         </p>
                         <p className="mb-4 text-sm text-muted-foreground">
                           or click to browse (PDF, DOCX, TXT)
@@ -333,10 +336,9 @@ export default function ProposalPage() {
 
               <Card className="border-l-4 border-l-blue-500 bg-blue-50/50 dark:bg-blue-950/20">
                 <CardHeader>
-                  <CardTitle className="text-base">Community context (optional)</CardTitle>
+                  <CardTitle className="text-base">Project drafting workflow</CardTitle>
                   <CardDescription>
-                    You can upload community plans and funding guidelines during the process
-                    to get tailored recommendations.
+                    Review the extracted sections, add structured project info, and attach optional supporting documents before generating the draft.
                   </CardDescription>
                 </CardHeader>
               </Card>
@@ -362,7 +364,7 @@ export default function ProposalPage() {
             </motion.div>
           )}
 
-          {/* Step 3: Community form */}
+          {/* Step 3: Project form */}
           {step === 3 && requirements && (
             <motion.div
               key="step3"
@@ -370,7 +372,7 @@ export default function ProposalPage() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
             >
-              <CommunityForm
+              <ProjectInfoForm
                 onSubmit={handleGenerate}
                 isSubmitting={generateMutation.isPending}
                 error={generateMutation.error?.message}
@@ -414,7 +416,7 @@ export default function ProposalPage() {
                 <CardHeader>
                   <CardTitle>Final export</CardTitle>
                   <CardDescription>
-                    Download a polished PDF version of your proposal. You can go back to the
+                    Download a polished PDF or DOCX version of your proposal. You can go back to the
                     editor if you want to make more section changes first.
                   </CardDescription>
                 </CardHeader>
@@ -424,7 +426,10 @@ export default function ProposalPage() {
                       Document: <span className="font-medium text-foreground">{requirements.grant_name || "Grant Proposal"}</span>
                     </p>
                     <p>
-                      Community: <span className="font-medium text-foreground">{profile.community_name || "N/A"}</span>
+                      Project: <span className="font-medium text-foreground">{profile.project_title || "N/A"}</span>
+                    </p>
+                    <p>
+                      Applicant: <span className="font-medium text-foreground">{profile.applicant_organization || "N/A"}</span>
                     </p>
                     <p>
                       Sections: <span className="font-medium text-foreground">{finalSections.length}</span>
@@ -442,11 +447,24 @@ export default function ProposalPage() {
                     <Button variant="outline" onClick={() => setStep(4)} disabled={exportMutation.isPending}>
                       Back to editor
                     </Button>
-                    <Button onClick={() => exportMutation.mutate()} disabled={exportMutation.isPending || finalSections.length === 0}>
+                    <Button variant="outline" onClick={() => exportMutation.mutate("docx")} disabled={exportMutation.isPending || finalSections.length === 0}>
+                      {exportMutation.isPending && exportMutation.variables === "docx" ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Preparing DOCX...
+                        </>
+                      ) : (
+                        <>
+                          <Download className="mr-2 h-4 w-4" />
+                          Download DOCX
+                        </>
+                      )}
+                    </Button>
+                    <Button onClick={() => exportMutation.mutate("pdf")} disabled={exportMutation.isPending || finalSections.length === 0}>
                       {exportMutation.isPending ? (
                         <>
                           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          Preparing PDF...
+                          Preparing {exportMutation.variables === "docx" ? "DOCX" : "PDF"}...
                         </>
                       ) : (
                         <>
