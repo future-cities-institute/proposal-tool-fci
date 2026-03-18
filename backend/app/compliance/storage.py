@@ -20,6 +20,16 @@ SECTION_TAG_KEYWORDS = {
     "risk_management": {"risk", "mitigation", "feasibility", "barrier", "contingency"},
 }
 
+FRAMEWORK_TAG_KEYWORDS = {
+    "budget": {"budget", "cost", "financial", "funding", "cashflow"},
+    "evaluation": {"evaluation", "indicator", "monitoring", "measurement", "outcome"},
+    "implementation": {"implementation", "activity", "deliverable", "milestone", "workplan", "approach"},
+    "program_fit": {"eligibility", "criteria", "program", "objective", "priority", "requirements"},
+    "staffing": {"staff", "team", "lead", "partner", "responsib"},
+    "risk": {"risk", "mitigation", "constraint", "barrier", "feasib"},
+    "sustainability": {"sustainab", "continuation", "long-term", "scale", "future"},
+}
+
 
 GENERIC_CHECKS: list[dict] = [
     {
@@ -180,6 +190,24 @@ def _derive_section_tags(title: str, text: str) -> List[str]:
     return tags or ["project_summary"]
 
 
+def _derive_framework_tags(title: str, text: str, document_type: str) -> List[str]:
+    haystack = f"{title} {text}".lower()
+    tags = [tag for tag, keywords in FRAMEWORK_TAG_KEYWORDS.items() if any(keyword in haystack for keyword in keywords)]
+    if document_type == "successful_proposal":
+        tags.append("proposal_example")
+    if document_type == "program_guide":
+        tags.append("program_rules")
+    if document_type == "rubric":
+        tags.append("review_criteria")
+    if document_type == "narrative_example":
+        tags.append("narrative_example")
+    deduped: List[str] = []
+    for tag in tags or ["grant_writing"]:
+        if tag not in deduped:
+            deduped.append(tag)
+    return deduped or ["grant_writing"]
+
+
 def _iter_library_text_files() -> Iterable[Path]:
     if not APP_LIBRARY_DIR.exists():
         return []
@@ -199,7 +227,7 @@ def _build_manifest_entries() -> List[SourceManifestEntry]:
                 priority_level=priority_level,  # type: ignore[arg-type]
                 document_type=document_type,
                 community_scope=["General"],
-                framework_tags=["grant_writing"],
+                framework_tags=_derive_framework_tags(title, title, document_type),
                 section_tags=_derive_section_tags(title, title),
                 include_in_primary_retrieval=priority_level != "low_priority",
             )
@@ -215,6 +243,7 @@ def _build_chunks() -> List[SourceChunk]:
             continue
         priority_level, document_type = _category_from_path(path)
         title = path.stem.replace("_", " ").strip()
+        framework_tags = _derive_framework_tags(title, text[:2000], document_type)
         paragraphs = [part.strip() for part in text.split("\n\n") if part.strip()]
         for chunk_index, chunk_text in enumerate(smart_chunk_paragraphs(paragraphs, min_words=180, max_words=360), start=1):
             section_tags = _derive_section_tags(title, chunk_text)
@@ -229,7 +258,7 @@ def _build_chunks() -> List[SourceChunk]:
                     chunk_text=chunk_text,
                     section_tags=section_tags,
                     community_scope=["General"],
-                    framework_tags=["grant_writing"],
+                    framework_tags=framework_tags,
                 )
             )
     return chunks

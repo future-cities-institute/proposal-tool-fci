@@ -98,7 +98,7 @@ export function ProjectInfoForm({
       objectives:
         "Launch the platform, pilot the workflow with partner organizations, and produce repeatable planning templates that improve project readiness for future funding rounds.",
       target_beneficiaries:
-        "Municipal partners, institutional infrastructure teams, community-serving organizations, and project managers responsible for retrofit planning.",
+        "Municipal partners, institutional infrastructure teams, mission-driven organizations, and project managers responsible for retrofit planning.",
       key_activities:
         "Configure the platform, conduct discovery workshops, prepare planning templates, run pilot implementations, and document a standard operating workflow for future use.",
       deliverables:

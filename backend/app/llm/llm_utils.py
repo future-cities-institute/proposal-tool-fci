@@ -49,6 +49,7 @@ def _build_payload(
     draft: Dict[str, Any],
     requirements: Dict[str, Any],
     profile: Dict[str, Any],
+    section_references: Optional[Dict[str, List[Dict[str, Any]]]] = None,
 ) -> Dict[str, Any]:
     sections = draft.get("sections", []) or []
 
@@ -93,6 +94,7 @@ def _build_payload(
                 "current_body": s.get("body", ""),
                 "guidance_from_application": s.get("guidance", ""),
                 "word_limit": s.get("word_limit", None),
+                "reference_excerpts": (section_references or {}).get(str(s.get("key")), []),
             }
             for s in sections
         ],
@@ -136,6 +138,52 @@ def _build_payload(
         ],
     }
     return payload
+
+
+def _build_section_reference_map(
+    sections: List[Dict[str, Any]],
+    requirements: Dict[str, Any],
+    profile: Dict[str, Any],
+    *,
+    top_k: int,
+    persist_dir: Optional[str],
+    collection_name: str,
+) -> Dict[str, List[Dict[str, Any]]]:
+    refs_by_key: Dict[str, List[Dict[str, Any]]] = {}
+    grant_name = (
+        requirements.get("grant_name")
+        or requirements.get("program_name")
+        or requirements.get("name")
+        or profile.get("funding_opportunity")
+        or ""
+    )
+    project_title = profile.get("project_title", "")
+    project_summary = (profile.get("project_summary") or "")[:600]
+    problem_statement = (profile.get("problem_statement") or "")[:600]
+
+    for section in sections:
+        section_key = str(section.get("key") or "")
+        if not section_key:
+            continue
+        query = "\n\n".join(
+            [
+                grant_name,
+                project_title,
+                section.get("title", "") or "",
+                section.get("guidance", "") or "",
+                (section.get("body", "") or "")[:1200],
+                project_summary,
+                problem_statement,
+            ]
+        ).strip()
+        refs = _retrieve_rag_references(
+            query=query,
+            top_k=top_k,
+            persist_dir=persist_dir,
+            collection_name=collection_name,
+        )
+        refs_by_key[section_key] = refs
+    return refs_by_key
 
 
 def _retrieve_rag_references(
@@ -218,10 +266,9 @@ def enhance_sections(
     if not sections:
         return {}
 
-    payload = _build_payload(draft=draft, requirements=requirements, profile=profile)
     use_case_norm = normalize_use_case(use_case)
     rag_collection = collection_for_use_case(use_case_norm, base_collection=rag_collection_name)
-    payload["rag_use_case"] = use_case_norm
+    section_references: Dict[str, List[Dict[str, Any]]] = {}
 
     # RAG: retrieve relevant grant-library context and add to payload when available
     if use_rag:
@@ -240,12 +287,30 @@ def enhance_sections(
             collection_name=rag_collection,
         )
         if rag_context:
+            section_references = _build_section_reference_map(
+                sections=sections,
+                requirements=requirements,
+                profile=profile,
+                top_k=min(3, rag_top_k),
+                persist_dir=rag_persist_dir,
+                collection_name=rag_collection,
+            )
+        payload = _build_payload(
+            draft=draft,
+            requirements=requirements,
+            profile=profile,
+            section_references=section_references,
+        )
+        if rag_context:
             payload["grant_library_excerpts"] = rag_context
             payload["instructions"].append(
-                "Use the attached grant_library_excerpts when relevant to strengthen your writing with "
-                "evidence, phrasing, or structure from successful grant materials. Do not copy verbatim; "
-                "adapt to the current application. Cite or echo themes where they align with the requirements."
+                "Use the attached grant_library_excerpts and each section's reference_excerpts when relevant to strengthen writing with "
+                "evidence, phrasing, structure, and funder-fit cues from past successful materials. "
+                "Prefer the most relevant section-specific references. Do not copy verbatim."
             )
+    else:
+        payload = _build_payload(draft=draft, requirements=requirements, profile=profile)
+    payload["rag_use_case"] = use_case_norm
 
     system_msg = (
         """You are a senior Canadian grant writer with 10+ years of experience writing successful federal, provincial, research, innovation, infrastructure, and economic development grant applications.

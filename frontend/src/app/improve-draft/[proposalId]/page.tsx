@@ -17,14 +17,14 @@ const categoryStyles: Record<string, string> = {
   content: "border-cyan-500/25 bg-cyan-950/10",
   sections: "border-sky-500/25 bg-sky-950/10",
   funding_fit: "border-amber-500/25 bg-amber-950/10",
-  indigenous_governance_ethics: "border-emerald-500/25 bg-emerald-950/10",
+  proposal_quality: "border-emerald-500/25 bg-emerald-950/10",
 };
 
 const graphStyles: Record<string, { stroke: string; glow: string }> = {
   content: { stroke: "#22d3ee", glow: "shadow-[0_0_26px_rgba(34,211,238,0.16)]" },
   sections: { stroke: "#60a5fa", glow: "shadow-[0_0_26px_rgba(96,165,250,0.16)]" },
   funding_fit: { stroke: "#f59e0b", glow: "shadow-[0_0_26px_rgba(245,158,11,0.16)]" },
-  indigenous_governance_ethics: { stroke: "#10b981", glow: "shadow-[0_0_26px_rgba(16,185,129,0.16)]" },
+  proposal_quality: { stroke: "#10b981", glow: "shadow-[0_0_26px_rgba(16,185,129,0.16)]" },
 };
 
 function CategoryScoreGraph({ score, categoryId }: { score: number; categoryId: string }) {

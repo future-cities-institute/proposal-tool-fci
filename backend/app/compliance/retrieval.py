@@ -83,14 +83,18 @@ class LocalHybridRetriever:
         lexical = _cosineish_score(query_tokens, _tokenize(text))
         priority_bonus = {"core": 0.35, "secondary": 0.15, "low_priority": 0.05}.get(self._priority_from_weight(check.priority_weight), 0.0)
         section_bonus = 0.25 if check.section == context.normalized_section else 0.0
-        return lexical + priority_bonus + section_bonus + check.priority_weight * 0.1
+        framework_bonus = 0.18 if bool(set(check.framework_tags) & set(context.framework_tags)) else 0.0
+        exact_category_bonus = 0.12 if check.category in context.section_tags else 0.0
+        return lexical + priority_bonus + section_bonus + framework_bonus + exact_category_bonus + check.priority_weight * 0.1
 
     def _score_chunk(self, chunk: SourceChunk, context: SectionContext, query_tokens: Sequence[str]) -> float:
         text = " ".join([chunk.title, chunk.brief_description, chunk.chunk_text, " ".join(chunk.framework_tags)])
         lexical = _cosineish_score(query_tokens, _tokenize(text))
         priority_bonus = {"core": 0.3, "secondary": 0.12, "low_priority": 0.04}.get(chunk.priority_level, 0.0)
         section_bonus = 0.2 if bool(set(chunk.section_tags) & set(context.section_tags)) else 0.0
-        return lexical + priority_bonus + section_bonus
+        framework_bonus = 0.16 if bool(set(chunk.framework_tags) & set(context.framework_tags)) else 0.0
+        title_bonus = 0.08 if any(tag.replace("_", " ") in chunk.title.lower() for tag in context.section_tags) else 0.0
+        return lexical + priority_bonus + section_bonus + framework_bonus + title_bonus
 
     @staticmethod
     def _priority_from_weight(weight: float) -> str:
