@@ -14,6 +14,24 @@ def _word_count(text: str) -> int:
     return len(re.findall(r"\b\w+\b", text or ""))
 
 
+def _looks_like_structured_prompt_response(text: str) -> bool:
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    if len(lines) < 6:
+        return False
+
+    heading_like = 0
+    for line in lines:
+        word_count = len(line.split())
+        if word_count > 10:
+            continue
+        if line.endswith(".") or line.endswith("?"):
+            continue
+        if re.match(r"^[A-Z][A-Za-z0-9&/()' -]+$", line):
+            heading_like += 1
+
+    return heading_like >= 4
+
+
 def build_warnings(section_text: str | None, thresholds: WarningThresholds) -> List[WarningEntry]:
     text = section_text if section_text is not None else None
     warnings: List[WarningEntry] = []
@@ -39,7 +57,7 @@ def build_warnings(section_text: str | None, thresholds: WarningThresholds) -> L
             )
         )
 
-    if word_count > thresholds.max_words:
+    if word_count > thresholds.max_words and not _looks_like_structured_prompt_response(text):
         warnings.append(
             WarningEntry(
                 type="over_word_limit",

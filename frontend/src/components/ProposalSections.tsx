@@ -84,6 +84,8 @@ export function ProposalSections({
                   Heuristic sections: <span className="font-medium text-foreground">{parserMeta.heuristic_section_count || 0}</span>
                   {" | "}
                   Final sections: <span className="font-medium text-foreground">{parserMeta.final_section_count || 0}</span>
+                  {" | "}
+                  Prompt items: <span className="font-medium text-foreground">{parserMeta.question_count || 0}</span>
                 </p>
                 {fallbackReasons.length > 0 && (
                   <p>
@@ -150,6 +152,26 @@ export function ProposalSections({
                     <p className="mt-1 text-xs text-muted-foreground">
                       Word limit: {sec.word_limit}
                     </p>
+                  )}
+                  {sec.prompt_items && sec.prompt_items.length > 0 && (
+                    <div className="mt-2 space-y-1">
+                      <p className="text-xs text-muted-foreground">
+                        {sec.prompt_items.length} prompt{sec.prompt_items.length === 1 ? "" : "s"} detected
+                      </p>
+                      <div className="space-y-1">
+                        {sec.prompt_items.slice(0, 4).map((item) => (
+                          <p key={item.prompt_id} className="text-xs text-muted-foreground">
+                            - {item.prompt_text}
+                            {item.word_limit ? ` (${item.word_limit} words)` : ""}
+                          </p>
+                        ))}
+                        {sec.prompt_items.length > 4 && (
+                          <p className="text-xs text-muted-foreground">
+                            + {sec.prompt_items.length - 4} more prompt{sec.prompt_items.length - 4 === 1 ? "" : "s"}
+                          </p>
+                        )}
+                      </div>
+                    </div>
                   )}
                 </div>
                 <div className="shrink-0">

@@ -9,6 +9,7 @@ import re
 logger = logging.getLogger(__name__)
 CHAT_MODEL = os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini")
 VALID_SECTION_ROMANS = {"I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"}
+QUESTION_ID_PATTERN = r"(?:Q\d+[a-z]?|\d+(?:\.[A-Za-z0-9]+)*)"
 
 def _read_txt(file) -> str:
     return file.getvalue().decode("utf-8", errors="ignore")
@@ -364,6 +365,234 @@ def _extract_sections_from_numbered_headings(lines: list[str]) -> list[dict]:
     return _normalize_sections(sections)
 
 
+def _is_question_heading(line: str) -> bool:
+    ln = (line or "").strip()
+    if not ln:
+        return False
+    if re.match(r"(?i)^section\s+\d+[:.\-]\s+", ln):
+        return False
+    if re.match(rf"^\s*{QUESTION_ID_PATTERN}\.\s+", ln, flags=re.I):
+        return True
+    return False
+
+
+def _parse_question_heading(line: str) -> tuple[str, str] | None:
+    match = re.match(rf"^\s*({QUESTION_ID_PATTERN})\.\s+(.*)$", line or "", flags=re.I)
+    if not match:
+        return None
+    prompt_id = match.group(1).strip()
+    prompt_text = match.group(2).strip()
+    if not prompt_text:
+        return None
+    return prompt_id, prompt_text
+
+
+def _extract_prompt_options(details: str) -> list[str]:
+    options: list[str] = []
+    for raw_line in (details or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        normalized = line.lstrip("?").lstrip("•").lstrip("-").strip()
+        if raw_line.strip().startswith(("?", "•", "-")) and normalized:
+            options.append(normalized[:140])
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for option in options:
+        key = option.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(option)
+    return deduped[:10]
+
+
+def _classify_prompt_type(prompt_text: str, details: str) -> str:
+    combined = f"{prompt_text}\n{details}".lower()
+    if "upload a file" in combined or "acceptable file types" in combined:
+        return "upload"
+    if re.search(r"\btopic\(s\)\b|\bcheck all that apply\b|\bselect (?:the )?topic", combined):
+        return "multi_select"
+    if re.search(
+        r"\bwhich of the following\b|\bselect the geographic scope\b|\bselect the project stage\b|\bselect one\b|\bselect only one\b",
+        combined,
+    ):
+        return "select_one"
+    if re.search(r"\bselect one\b|\bselect only one\b", combined):
+        return "select_one"
+    if re.search(r"\bcheck all that apply\b|\bselect the option\(s\)\b", combined):
+        return "multi_select"
+    if re.search(r"\byes\b", combined) and re.search(r"\bno\b", combined):
+        return "yes_no"
+    if re.search(
+        r"\bwebsite\b|\bemail\b|\bname\b|\bjob title\b|\btimezone\b|\bfounded\b|\bcurrent annual budget\b|\bfull-time employees\b|\benter the\b|\bplease enter\b",
+        combined,
+    ):
+        return "short_field"
+    if re.search(r"\bbudget category\b|\bbudget allocation\b|\bfunding request\b", combined):
+        return "budget_row"
+    if re.search(r"\bmilestone\b|\btimeframe\b|\boutcomes/key milestones\b", combined):
+        return "milestone_row"
+    return "narrative"
+
+
+def _infer_response_style(prompt_text: str, details: str, prompt_type: str, section_title: str = "") -> str:
+    combined = f"{section_title}\n{prompt_text}\n{details}".lower()
+    word_limit = _extract_word_limit(f"{prompt_text}\n{details}")
+
+    if re.search(r"\b(certification|certify|agree to the terms|privacy policy|authorized representative)\b", combined):
+        return "fixed_attestation"
+    if prompt_type == "upload":
+        return "upload_placeholder"
+    if prompt_type == "budget_row":
+        return "budget_row"
+    if prompt_type == "milestone_row":
+        return "milestone_row"
+    if prompt_type == "short_field":
+        return "field"
+    if prompt_type == "select_one":
+        return "selection"
+    if prompt_type == "multi_select":
+        return "multi_selection"
+    if prompt_type == "yes_no":
+        return "yes_no_explanation"
+    if isinstance(word_limit, int) and word_limit > 0 and word_limit <= 75:
+        return "narrative_short"
+    if isinstance(word_limit, int) and word_limit > 75:
+        return "narrative_long"
+    return "narrative_short"
+
+
+def _infer_conditional_trigger(prompt_text: str) -> str | None:
+    lowered = (prompt_text or "").lower()
+    if not lowered.startswith("if "):
+        return None
+    if re.search(r'\bif (?:selected|you selected)\s+[\"“]?other[\"”]?', lowered):
+        return "other"
+    if re.search(r'\bif (?:answered|you answered|selected)\s+[\"“]?yes[\"”]?', lowered) or re.search(r"^if yes\b|^if you answered yes\b|^if the answer is yes\b", lowered):
+        return "yes"
+    if re.search(r'\bif (?:answered|you answered|selected)\s+[\"“]?no[\"”]?', lowered) or re.search(r"^if no\b|^if the answer is no\b", lowered):
+        return "no"
+    return "conditional"
+
+
+def _extract_sections_from_question_template(lines: list[str]) -> list[dict]:
+    sections: list[dict] = []
+    current_section: dict[str, Any] | None = None
+    current_prompt: dict[str, Any] | None = None
+
+    def flush_prompt() -> None:
+        nonlocal current_prompt, current_section
+        if not current_prompt or not current_section:
+            current_prompt = None
+            return
+        prompt_text = str(current_prompt.get("prompt_text") or "").strip()
+        details = "\n".join(current_prompt.get("detail_lines", [])).strip()
+        if details:
+            current_prompt["detail_text"] = details[:2000]
+        prompt_type = _classify_prompt_type(prompt_text, details)
+        response_style = _infer_response_style(
+            prompt_text,
+            details,
+            prompt_type,
+            str(current_section.get("title") or ""),
+        )
+        options = _extract_prompt_options(details)
+        conditional_trigger = _infer_conditional_trigger(prompt_text)
+        current_prompt["word_limit"] = _extract_word_limit(f"{prompt_text}\n{details}")
+        prompt_item = {
+            "prompt_id": current_prompt.get("prompt_id"),
+            "label": current_prompt.get("prompt_id"),
+            "prompt_text": prompt_text,
+            "prompt_type": prompt_type,
+            "response_style": response_style,
+            "answer_type": _answer_type_from_response_style(response_style),
+            "word_limit": current_prompt.get("word_limit"),
+            "detail_text": current_prompt.get("detail_text", ""),
+            "required": _is_prompt_required(prompt_text, details),
+            "sub_prompt": _is_sub_prompt_id(str(current_prompt.get("prompt_id") or "")),
+            "options": options,
+        }
+        if conditional_trigger:
+            existing_items = current_section.get("prompt_items", [])
+            if existing_items:
+                prompt_item["parent_prompt_id"] = existing_items[-1].get("prompt_id")
+                prompt_item["conditional_on_previous"] = conditional_trigger
+        prompt_item = _normalize_prompt_item_schema(
+            prompt_item,
+            str(current_section.get("key") or ""),
+        )
+        current_section.setdefault("prompt_items", []).append(prompt_item)
+        current_prompt = None
+
+    def flush_section() -> None:
+        nonlocal current_section
+        flush_prompt()
+        if not current_section:
+            return
+        prompt_items = current_section.get("prompt_items", [])
+        if prompt_items:
+            guidance_lines = []
+            for item in prompt_items:
+                guidance_lines.append(item.get("prompt_text", ""))
+                detail_text = str(item.get("detail_text") or "").strip()
+                if detail_text:
+                    guidance_lines.append(detail_text)
+            current_section["guidance"] = "\n".join(line for line in guidance_lines if line).strip()[:3000]
+        sections.append(current_section)
+        current_section = None
+
+    for raw_line in lines:
+        line = raw_line.strip()
+        if not line:
+            continue
+        if re.match(r"(?i)^section\s+\d+[:.\-]\s+", line):
+            flush_section()
+            current_section = {
+                "key": _normalize_section_key(line, len(sections)),
+                "title": line,
+                "guidance": "",
+                "prompt_items": [],
+            }
+            continue
+        if _is_question_heading(line):
+            if current_section is None:
+                current_section = {
+                    "key": _normalize_section_key(f"Section {len(sections)+1}", len(sections)),
+                    "title": f"Section {len(sections)+1}",
+                    "guidance": "",
+                    "prompt_items": [],
+                }
+            flush_prompt()
+            parsed = _parse_question_heading(line)
+            prompt_id = (parsed[0] if parsed else f"Q{len(current_section.get('prompt_items', []))+1}").strip()
+            prompt_text = (parsed[1] if parsed else line).strip()
+            current_prompt = {
+                "prompt_id": prompt_id,
+                "prompt_text": prompt_text.rstrip(),
+                "detail_lines": [],
+            }
+            continue
+        if current_prompt is not None:
+            if line.upper() in {"RESPONSE", "YES", "NO"}:
+                continue
+            if re.match(r"(?i)^google\.org impact challenge|^application template\b|^modified:\s+.+page\s+\d+\s+of\s+\d+", line):
+                continue
+            if re.match(r"(?i)^(first|last) name\s*:|^email\b|^website\b|^utc\s*-?\d+", line):
+                current_prompt["detail_lines"].append(line)
+                continue
+            if re.match(r"(?i)^limit\b|^limit:\s*\d+", line) or _extract_word_limit(line):
+                current_prompt["detail_lines"].append(line)
+                continue
+            if line.startswith(("-", "*")) or re.match(r"^[A-Z][a-z]+\b", line):
+                current_prompt["detail_lines"].append(line)
+                continue
+            current_prompt["detail_lines"].append(line)
+
+    flush_section()
+    return _normalize_sections(sections)
+
+
 def _extract_word_limit(text: str) -> int | None:
     m = re.search(
         r"(?i)\b(?:word\s*limit|max(?:imum)?\s*words?|up to)\s*[:\-]?\s*(\d{2,5})\b",
@@ -383,9 +612,394 @@ def _extract_word_limit(text: str) -> int | None:
             return None
     return None
 
+
+def _is_prompt_required(prompt_text: str, details: str) -> bool:
+    combined = f"{prompt_text}\n{details}"
+    return "*" in combined or bool(re.search(r"(?i)\brequired\b", combined))
+
+
+def _is_sub_prompt_id(prompt_id: str) -> bool:
+    token = (prompt_id or "").strip().lower()
+    return bool(re.search(r"[a-z]$|\.", token))
+
+
+def _answer_type_from_response_style(response_style: str) -> str:
+    mapping = {
+        "field": "field",
+        "selection": "selection",
+        "multi_selection": "multi_selection",
+        "yes_no_explanation": "yes_no",
+        "narrative_short": "narrative_short",
+        "narrative_long": "narrative_long",
+        "budget_row": "budget_row",
+        "milestone_row": "milestone_row",
+        "upload_placeholder": "upload",
+        "fixed_attestation": "attestation",
+    }
+    return mapping.get(response_style or "", "narrative_short")
+
+
+def _normalize_prompt_item_schema(prompt_item: dict[str, Any], section_key: str) -> dict[str, Any]:
+    prompt_id = str(prompt_item.get("prompt_id") or "").strip()
+    prompt_text = str(prompt_item.get("prompt_text") or "").strip()
+    detail_text = str(prompt_item.get("detail_text") or "").strip()
+    prompt_type = str(prompt_item.get("prompt_type") or "narrative")
+    response_style = str(prompt_item.get("response_style") or "")
+    normalized = {
+        "prompt_id": prompt_id,
+        "label": prompt_id,
+        "section_id": section_key,
+        "prompt_text": prompt_text,
+        "detail_text": detail_text,
+        "prompt_type": prompt_type,
+        "response_style": response_style,
+        "answer_type": _answer_type_from_response_style(response_style),
+        "word_limit": prompt_item.get("word_limit"),
+        "required": bool(prompt_item.get("required")) or _is_prompt_required(prompt_text, detail_text),
+        "sub_prompt": _is_sub_prompt_id(prompt_id),
+        "options": prompt_item.get("options") or [],
+        "conditional_on_previous": prompt_item.get("conditional_on_previous"),
+        "parent_prompt_id": prompt_item.get("parent_prompt_id"),
+    }
+    return normalized
+
+
+def _section_question_signal_count(text: str) -> int:
+    if not text:
+        return 0
+    return len(
+        re.findall(
+            rf"(?im)^\s*(?:{QUESTION_ID_PATTERN})\.\s+|^\s*(?:describe|explain|provide|list|identify|select|please enter)\b",
+            text,
+        )
+    )
+
+
+def _prompt_map_quality_issues(section: dict[str, Any]) -> list[str]:
+    issues: list[str] = []
+    prompt_items = section.get("prompt_items") or []
+    guidance = str(section.get("guidance") or "")
+    signal_count = _section_question_signal_count(guidance)
+    if signal_count >= 3 and len(prompt_items) <= 1:
+        issues.append("few_prompts_extracted_relative_to_question_signals")
+
+    prompt_texts = [str(item.get("prompt_text") or "").strip().lower() for item in prompt_items]
+    if prompt_texts and len(set(prompt_texts)) < len(prompt_texts):
+        issues.append("duplicate_prompt_texts_detected")
+
+    if sum(1 for text in prompt_texts if len(text) > 180) >= 2:
+        issues.append("multiple_prompt_texts_are_overlong")
+
+    if sum(1 for item in prompt_items if not item.get("answer_type")):
+        issues.append("missing_answer_types")
+    return issues
+
+
+def _should_normalize_prompt_items_with_llm(section: dict[str, Any]) -> bool:
+    issues = _prompt_map_quality_issues(section)
+    if not issues:
+        return False
+    guidance = str(section.get("guidance") or "")
+    if len(guidance) < 300:
+        return False
+    return True
+
+
+def _normalize_prompt_items_with_llm(section: dict[str, Any]) -> tuple[list[dict[str, Any]], str | None]:
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        return [], "missing_openai_api_key"
+
+    payload = {
+        "task": "Normalize extracted application prompts for one section.",
+        "section": {
+            "title": section.get("title"),
+            "guidance": section.get("guidance"),
+            "existing_prompt_items": section.get("prompt_items", []),
+        },
+        "rules": [
+            "Return JSON only.",
+            "Extract the actual applicant response prompts and sub-prompts from this section.",
+            "Preserve prompt order.",
+            "Keep wording close to the source text; do not paraphrase unless needed to remove obvious OCR noise.",
+            "Infer answer_type from the prompt semantics using only: field, selection, multi_selection, yes_no, narrative_short, narrative_long, budget_row, milestone_row, upload, attestation.",
+            "Infer required=true only when explicit.",
+            "If a word limit is explicit, include it; otherwise omit it.",
+            "Use parent_prompt_id only for clear conditional follow-ups.",
+        ],
+        "schema": {
+            "prompt_items": [
+                {
+                    "prompt_id": "q16a",
+                    "label": "Q16a",
+                    "prompt_text": "The public service challenge this project addresses is ...",
+                    "detail_text": "Limit: 100 words",
+                    "word_limit": 100,
+                    "required": True,
+                    "sub_prompt": True,
+                    "answer_type": "narrative_short",
+                    "options": [],
+                    "parent_prompt_id": None,
+                    "conditional_on_previous": None,
+                }
+            ]
+        },
+    }
+
+    try:
+        from openai import OpenAI
+
+        client = OpenAI(api_key=api_key)
+        resp = client.chat.completions.create(
+            model=CHAT_MODEL,
+            messages=[
+                {
+                    "role": "system",
+                    "content": "You normalize application prompts into strict JSON. You do extraction only, not drafting.",
+                },
+                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+            ],
+            response_format={"type": "json_object"},
+            temperature=0.0,
+        )
+        data = json.loads(resp.choices[0].message.content or "{}")
+    except Exception as exc:
+        logger.exception("Prompt normalization LLM pass failed")
+        return [], f"{type(exc).__name__}: {exc}"
+
+    prompt_items: list[dict[str, Any]] = []
+    for item in data.get("prompt_items") or []:
+        prompt_id = str(item.get("prompt_id") or item.get("label") or "").strip()
+        prompt_text = str(item.get("prompt_text") or "").strip()
+        if not prompt_id or not prompt_text:
+            continue
+        normalized = {
+            "prompt_id": prompt_id,
+            "label": str(item.get("label") or prompt_id).strip(),
+            "section_id": str(section.get("key") or ""),
+            "prompt_text": prompt_text,
+            "detail_text": str(item.get("detail_text") or "").strip()[:2000],
+            "prompt_type": str(item.get("prompt_type") or "narrative"),
+            "response_style": str(item.get("response_style") or ""),
+            "answer_type": str(item.get("answer_type") or "narrative_short"),
+            "word_limit": item.get("word_limit"),
+            "required": bool(item.get("required")),
+            "sub_prompt": bool(item.get("sub_prompt")) or _is_sub_prompt_id(prompt_id),
+            "options": item.get("options") or [],
+            "conditional_on_previous": item.get("conditional_on_previous"),
+            "parent_prompt_id": item.get("parent_prompt_id"),
+        }
+        prompt_items.append(normalized)
+    return prompt_items, None
+
 def _normalize_section_key(title: str, index: int) -> str:
     key_base = re.sub(r"[^a-z0-9]+", "_", (title or "").lower()).strip("_")[:60]
     return key_base or f"section_{index + 1}"
+
+
+def _infer_section_purpose(title: str, guidance: str, prompt_items: list[dict]) -> str:
+    haystack = f"{title}\n{guidance}".lower()
+    prompt_types = [str(item.get("prompt_type") or "narrative") for item in (prompt_items or [])]
+    prompt_count = len(prompt_types)
+
+    if re.search(r"\b(attachment|supporting document|upload|appendix|appendices|supplemental)\b", haystack):
+        return "attachments"
+
+    if re.search(r"\b(certification|attestation|compliance|ethics|privacy|consent|declaration|disclosure|conflict of interest)\b", haystack):
+        return "compliance_attestation"
+
+    if re.search(r"\b(budget|timeline|milestone|workplan|schedule|allocation|funding request)\b", haystack):
+        return "budget_timeline"
+
+    if prompt_count:
+        budget_like = sum(1 for prompt_type in prompt_types if prompt_type in {"budget_row", "milestone_row"})
+        if budget_like >= max(1, prompt_count // 3):
+            return "budget_timeline"
+
+        attachment_like = sum(1 for prompt_type in prompt_types if prompt_type == "upload")
+        if attachment_like >= max(1, prompt_count // 2):
+            return "attachments"
+
+        structured_like = sum(
+            1 for prompt_type in prompt_types
+            if prompt_type in {"short_field", "select_one", "multi_select", "yes_no"}
+        )
+        if structured_like >= max(1, (prompt_count + 1) // 2):
+            return "structured_form"
+
+    if re.search(r"\b(organization|submitter|applicant|contact|profile|eligibility)\b", haystack):
+        return "structured_form"
+
+    return "narrative"
+
+
+def _extract_question_prompts(guidance: str, max_prompts: int = 8) -> list[dict]:
+    prompts: list[dict] = []
+    seen: set[str] = set()
+    trigger = re.compile(
+        r"^(?:[-*•]\s*|\(?[a-z0-9]{1,3}[\).]\s+)?"
+        r"(describe|explain|provide|outline|summarize|identify|demonstrate|detail|list|state|tell us|please describe)\b",
+        flags=re.I,
+    )
+    for raw_line in (guidance or "").splitlines():
+        line = re.sub(r"\s+", " ", raw_line).strip(" -•\t")
+        if not line or len(line) < 12:
+            continue
+        is_prompt = line.endswith("?") or bool(trigger.match(line))
+        if not is_prompt:
+            continue
+        for prompt_text in _expand_compound_prompt(line):
+            normalized = prompt_text.lower().rstrip(".?")
+            if normalized in seen:
+                continue
+            seen.add(normalized)
+            prompt_type = "question" if prompt_text.endswith("?") else "instruction"
+            prompt_word_limit = _extract_word_limit(prompt_text)
+            detail_text = ""
+            classified_type = _classify_prompt_type(prompt_text, detail_text)
+            prompts.append(
+                _normalize_prompt_item_schema(
+                    {
+                        "prompt_id": f"prompt_{len(prompts) + 1}",
+                        "label": f"prompt_{len(prompts) + 1}",
+                        "prompt_text": prompt_text.rstrip(),
+                        "prompt_type": classified_type if classified_type != "narrative" else prompt_type,
+                        "response_style": _infer_response_style(
+                            prompt_text,
+                            detail_text,
+                            classified_type if classified_type != "narrative" else prompt_type,
+                        ),
+                        "word_limit": prompt_word_limit,
+                        "detail_text": detail_text,
+                        "options": [],
+                    },
+                    "",
+                )
+            )
+            if len(prompts) >= max_prompts:
+                break
+        if len(prompts) >= max_prompts:
+            break
+    return prompts
+
+
+def _expand_compound_prompt(line: str) -> list[str]:
+    cleaned = re.sub(r"\s+", " ", (line or "").strip()).rstrip(".")
+    if not cleaned:
+        return []
+
+    expanded: list[str] = []
+
+    verb_splitter = re.compile(
+        r"\s+(?:and|as well as)\s+(?=(?:describe|explain|provide|outline|summarize|identify|demonstrate|detail|list|state)\b)",
+        flags=re.I,
+    )
+    verb_parts = [part.strip(" ,") for part in verb_splitter.split(cleaned) if part.strip(" ,")]
+    if len(verb_parts) > 1:
+        for part in verb_parts:
+            expanded.extend(_expand_compound_prompt(part))
+        return expanded
+
+    including_match = re.search(r"(?i)\b(including|covering|addressing)\b\s+(.*)$", cleaned)
+    if including_match:
+        prefix = cleaned[: including_match.start()].rstrip(" ,")
+        suffix = including_match.group(2).strip()
+        if prefix:
+            expanded.append(prefix if prefix.endswith("?") else f"{prefix}.")
+        list_items = _split_prompt_list(suffix)
+        subject = _prompt_subject(prefix)
+        lead_verb = _prompt_verb(prefix) or "Describe"
+        for item in list_items:
+            item = item.strip(" .")
+            if not item:
+                continue
+            prompt = f"{lead_verb} {subject} {item}.".replace("  ", " ").strip()
+            expanded.append(prompt)
+        return _dedupe_prompt_list(expanded)
+
+    comma_match = re.match(r"(?i)^(describe|explain|provide|outline|summarize|identify|demonstrate|detail|list|state)\s+([^,]+),\s*(.+)$", cleaned)
+    if comma_match:
+        verb = comma_match.group(1).capitalize()
+        subject = comma_match.group(2).strip()
+        remainder = comma_match.group(3).strip()
+        subject, seed_item = _split_subject_seed(subject)
+        if seed_item:
+            expanded.append(f"{verb} {subject} {seed_item}.".replace("  ", " ").strip())
+        else:
+            expanded.append(f"{verb} {subject}.")
+        for item in _split_prompt_list(remainder):
+            item = item.strip(" .")
+            if not item:
+                continue
+            expanded.append(_compose_prompt_with_subject(verb, subject, item))
+        return _dedupe_prompt_list(expanded)
+
+    return [cleaned if cleaned.endswith("?") else f"{cleaned}."]
+
+
+def _split_prompt_list(text: str) -> list[str]:
+    normalized = re.sub(r"\s+", " ", text or "").strip()
+    normalized = re.sub(r"\s*,\s*and\s+", ", ", normalized, flags=re.I)
+    normalized = re.sub(r"\s+and\s+", ", ", normalized, flags=re.I)
+    parts = [part.strip(" ,.") for part in normalized.split(",") if part.strip(" ,.")]
+    return parts[:6]
+
+
+def _split_subject_seed(subject: str) -> tuple[str, str | None]:
+    cleaned = re.sub(r"\s+", " ", subject or "").strip(" ,.")
+    if not cleaned:
+        return "the project", None
+    match = re.match(r"^(.*?\b(?:its|their|the project'?s|your organization'?s|the organization'?s))\s+([a-z][a-z0-9 /-]*)$", cleaned, flags=re.I)
+    if match:
+        return match.group(1).strip(), match.group(2).strip()
+    if cleaned.endswith("'s"):
+        return cleaned, None
+    return cleaned, None
+
+
+def _compose_prompt_with_subject(verb: str, subject: str, item: str) -> str:
+    item = item.strip(" .")
+    if not item:
+        return f"{verb} {subject}."
+    lowered_subject = subject.lower()
+    if re.match(r"^(its|their|the project'?s|your organization'?s|the organization'?s)\b", item, flags=re.I):
+        prompt = f"{verb} {subject} {item}."
+    elif lowered_subject.endswith("'s") or lowered_subject.endswith("its") or lowered_subject.endswith("their"):
+        prompt = f"{verb} {subject} {item}."
+    else:
+        prompt = f"{verb} {subject} {item}."
+    return re.sub(r"\s+", " ", prompt).strip()
+
+
+def _prompt_subject(prefix: str) -> str:
+    cleaned = re.sub(
+        r"(?i)^(describe|explain|provide|outline|summarize|identify|demonstrate|detail|list|state)\s+",
+        "",
+        prefix or "",
+    ).strip(" ,")
+    return cleaned or "the project"
+
+
+def _prompt_verb(prefix: str) -> str | None:
+    match = re.match(
+        r"(?i)^(describe|explain|provide|outline|summarize|identify|demonstrate|detail|list|state)\b",
+        prefix or "",
+    )
+    if not match:
+        return None
+    return match.group(1).capitalize()
+
+
+def _dedupe_prompt_list(prompts: list[str]) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for prompt in prompts:
+        normalized = re.sub(r"\s+", " ", prompt.lower()).strip(" .?")
+        if not normalized or normalized in seen:
+            continue
+        seen.add(normalized)
+        out.append(prompt)
+    return out
 
 def _normalize_sections(sections: list[dict]) -> list[dict]:
     out: list[dict] = []
@@ -408,18 +1022,77 @@ def _normalize_sections(sections: list[dict]) -> list[dict]:
             "title": title[:140],
             "guidance": guidance[:3000],
         }
-
-        word_limit = sec.get("word_limit")
-        if isinstance(word_limit, int) and word_limit > 0:
-            item["word_limit"] = word_limit
+        prompt_items = sec.get("prompt_items")
+        if isinstance(prompt_items, list) and prompt_items:
+            item["prompt_items"] = prompt_items[:8]
         else:
-            inferred = _extract_word_limit(f"{title}\n{guidance}")
-            if inferred:
-                item["word_limit"] = inferred
+            inferred_prompts = _extract_question_prompts(guidance)
+            if inferred_prompts:
+                item["prompt_items"] = inferred_prompts
+
+        prompt_items_out = [
+            _normalize_prompt_item_schema(prompt_item, key)
+            for prompt_item in item.get("prompt_items", [])
+        ]
+        item["prompt_items"] = prompt_items_out
+
+        if _should_normalize_prompt_items_with_llm(item):
+            normalized_prompt_items, normalization_error = _normalize_prompt_items_with_llm(item)
+            if normalized_prompt_items:
+                item["prompt_items"] = [
+                    _normalize_prompt_item_schema(prompt_item, key)
+                    for prompt_item in normalized_prompt_items
+                ]
+                prompt_items_out = item["prompt_items"]
+            elif normalization_error:
+                item.setdefault("parser_diagnostics", []).append(
+                    f"prompt_normalization_failed:{normalization_error}"
+                )
+
+        section_word_limit = _resolve_section_word_limit(
+            title=title,
+            guidance=guidance,
+            prompt_items=prompt_items_out,
+            explicit_word_limit=sec.get("word_limit"),
+        )
+        if section_word_limit:
+            item["word_limit"] = section_word_limit
+
+        item["section_purpose"] = str(
+            sec.get("section_purpose")
+            or _infer_section_purpose(title, guidance, prompt_items_out)
+        )
 
         out.append(item)
 
     return out
+
+
+def _resolve_section_word_limit(
+    *,
+    title: str,
+    guidance: str,
+    prompt_items: list[dict],
+    explicit_word_limit: Any,
+) -> int | None:
+    if isinstance(explicit_word_limit, int) and explicit_word_limit > 0:
+        candidate = explicit_word_limit
+    else:
+        candidate = _extract_word_limit(f"{title}\n{guidance}")
+
+    if not candidate:
+        return None
+
+    if not prompt_items or len(prompt_items) <= 1:
+        return candidate
+
+    scope_text = f"{title}\n{guidance}".lower()
+    if re.search(r"\b(this section|entire section|overall response|total response|full response|combined response|in total)\b", scope_text):
+        return candidate
+
+    # Multiple prompt items with no explicit section-scoped wording: avoid showing
+    # a misleading blanket limit at the section level. Prompt-level limits remain available.
+    return None
 
 def _should_use_llm_fallback(raw_text: str, heuristic_sections: list[dict]) -> tuple[bool, list[str]]:
     reasons: list[str] = []
@@ -522,6 +1195,9 @@ def _extract_sections_from_text(text: str) -> list[dict]:
         return [{"key": "application_requirements", "title": "Application Requirements", "guidance": ""}]
 
     lines = [ln.strip() for ln in cleaned.splitlines()]
+    question_template_sections = _extract_sections_from_question_template(lines)
+    if len(question_template_sections) >= 4:
+        return question_template_sections
     numbered_sections = _extract_sections_from_numbered_headings(lines)
     if numbered_sections:
         return numbered_sections
@@ -646,6 +1322,16 @@ def parse_grant_upload_to_requirements(uploaded_file) -> Tuple[Dict[str, Any] | 
             "diagnostics": diagnostics,
             "heuristic_titles_preview": heuristic_titles_preview,
             "section_titles_preview": section_titles_preview,
+            "question_count": sum(len(s.get("prompt_items", [])) for s in sections),
+            "structured_prompt_count": sum(
+                sum(1 for prompt in (s.get("prompt_items") or []) if prompt.get("answer_type"))
+                for s in sections
+            ),
+            "sections_with_prompt_quality_warnings": sum(
+                1
+                for s in sections
+                if _prompt_map_quality_issues(s) or s.get("parser_diagnostics")
+            ),
         },
     }
 

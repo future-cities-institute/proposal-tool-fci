@@ -24,10 +24,12 @@ def generate_proposal_from_requirements(
         key = sec.get("key", "section")
         title = sec.get("title", "Section")
         guidance = sec.get("guidance", "")
+        prompt_items = sec.get("prompt_items", []) or []
 
         body = _baseline_section_writer(
             title=title,
             guidance=guidance,
+            prompt_items=prompt_items,
             profile=profile,
             requested_budget=requested_budget,
         )
@@ -38,6 +40,7 @@ def generate_proposal_from_requirements(
                 "title": title,
                 "body": body,
                 "guidance": guidance,
+                "prompt_items": prompt_items,
             }
         )
 
@@ -53,7 +56,7 @@ def generate_proposal_from_requirements(
 
 
 def _baseline_section_writer(
-    title: str, guidance: str, profile: Dict[str, Any], requested_budget: int
+    title: str, guidance: str, prompt_items: List[Dict[str, Any]], profile: Dict[str, Any], requested_budget: int
 ) -> str:
     """
     Non-LLM baseline text. The LLM can polish later.
@@ -121,5 +124,22 @@ def _baseline_section_writer(
         base.append("")
         base.append("Application guidance (what this section should cover):")
         base.append(guidance)
+    if prompt_items:
+        base.append("")
+        base.append("Application prompts to answer in this section:")
+        for item in prompt_items[:6]:
+            prompt_text = str(item.get("prompt_text") or "").strip()
+            if prompt_text:
+                word_limit = item.get("word_limit")
+                response_style = str(item.get("response_style") or "").strip()
+                heading = f"Sub-question: {prompt_text}"
+                if isinstance(word_limit, int) and word_limit > 0:
+                    heading += f" ({word_limit} words)"
+                base.append(heading)
+                if response_style:
+                    base.append(f"Expected response style: {response_style}")
+                base.append(
+                    "Draft response: Provide a direct, distinct answer to this prompt using factual details from the project materials, then transition cleanly to the next sub-question."
+                )
 
     return "\n\n".join(base).strip()

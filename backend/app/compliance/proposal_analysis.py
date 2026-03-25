@@ -556,6 +556,8 @@ def _heuristic_rewrite(
         return _rewrite_budget_alignment(cleaned, title, focus_line)
     if metric_id == "quantifiable_impact":
         return _rewrite_quantifiable_impact(cleaned, title, focus_line)
+    if metric_id == "project_need_problem_framing":
+        return _rewrite_project_need(cleaned, title, focus_line)
     if metric_id == "clarity_specificity":
         return _rewrite_clarity(cleaned, title, focus_line)
     if metric_id == "repetition_redundancy":
@@ -564,8 +566,20 @@ def _heuristic_rewrite(
         return _rewrite_grammar(cleaned, title, focus_line)
     if metric_id == "program_alignment":
         return _rewrite_program_alignment(cleaned, title, focus_line)
+    if metric_id == "eligibility_requirements_fit":
+        return _rewrite_eligibility_fit(cleaned, title, focus_line)
     if metric_id == "deliverables_activities_fit":
         return _rewrite_deliverables(cleaned, title, focus_line)
+    if metric_id == "stakeholder_alignment":
+        return _rewrite_stakeholder_alignment(cleaned, title, focus_line)
+    if metric_id == "evaluation_readiness":
+        return _rewrite_evaluation_readiness(cleaned, title, focus_line)
+    if metric_id == "risk_feasibility":
+        return _rewrite_risk_feasibility(cleaned, title, focus_line)
+    if metric_id == "sustainability_planning":
+        return _rewrite_sustainability(cleaned, title, focus_line)
+    if metric_id in {"section_completeness", "missing_required_components", "structural_readiness"}:
+        return _rewrite_structural_readiness(cleaned, title, focus_line)
 
     return _rewrite_generic(cleaned, title, focus_line, issue_message=issue_message, issue_id=issue_id)
 
@@ -607,7 +621,7 @@ def _rewrite_budget_alignment(text: str, title: str, focus_line: str) -> str:
     return (
         f"{lead} Each budget item is tied to a specific eligible activity, implementation milestone, or partner responsibility under the project work plan."
         f"{amount_phrase}\n\n"
-        f"Budget justification: explain what each cost covers, who is responsible, what output it supports, and why it is necessary for eligible project delivery. {focus_line}."
+        f"Budget justification: explain what each cost covers, who is responsible, what output it supports, and why it is necessary for eligible project delivery. Name the cost category, the linked activity, the expected output, and the rationale for that expense. {focus_line}."
     )
 
 
@@ -617,6 +631,18 @@ def _rewrite_quantifiable_impact(text: str, title: str, focus_line: str) -> str:
     return (
         f"{base} The project will track measurable outputs, timelines, and outcomes across implementation."
         "\n\nMeasurable outcomes should include the number of communities supported, the number of plans or deliverables produced, the number of people trained, and the timeline for delivery."
+        "\n\nUse at least 3 measurable indicators in the final draft: [indicator 1 with target], [indicator 2 with target], and [indicator 3 with target], along with the reporting cadence for each."
+        f" {focus_line}."
+    )
+
+
+def _rewrite_project_need(text: str, title: str, focus_line: str) -> str:
+    sentences = _sentence_list(text)
+    base = " ".join(sentences[:3]) if sentences else text
+    return (
+        f"{base}\n\n"
+        "This section should clearly state the current problem, explain why it matters now, identify who is affected, and describe the operational or funding consequence if the issue is not addressed."
+        " Add concrete evidence such as a known service gap, implementation bottleneck, demand signal, or capacity constraint rather than relying on general statements alone."
         f" {focus_line}."
     )
 
@@ -668,12 +694,79 @@ def _rewrite_program_alignment(text: str, title: str, focus_line: str) -> str:
     )
 
 
+def _rewrite_eligibility_fit(text: str, title: str, focus_line: str) -> str:
+    sentences = _sentence_list(text)
+    base = " ".join(sentences[:3]) if sentences else text
+    return (
+        f"{base}\n\n"
+        "Make the fit explicit by naming the relevant program objective, indicating that the proposed work falls within eligible activities, and clarifying why the applicant and project scope match the opportunity requirements."
+        " If the project includes multiple workstreams, distinguish which ones are in scope for the grant and which ones are supporting context."
+        f" {focus_line}."
+    )
+
+
 def _rewrite_deliverables(text: str, title: str, focus_line: str) -> str:
     sentences = _sentence_list(text)
     base = " ".join(sentences[:2]) if sentences else text
     return (
         f"{base}\n\n"
         "Core deliverables should include named outputs, milestone dates, responsible partners, and completion indicators so progress can be tracked clearly."
+        " Organize the section so each activity leads to a deliverable, each deliverable has an owner, and each milestone has a timing cue."
+        f" {focus_line}."
+    )
+
+
+def _rewrite_stakeholder_alignment(text: str, title: str, focus_line: str) -> str:
+    sentences = _sentence_list(text)
+    base = " ".join(sentences[:3]) if sentences else text
+    return (
+        f"{base}\n\n"
+        "Clarify which organization or team lead owns delivery, which partners contribute specialized support, how decisions will be made, and how coordination will happen during implementation."
+        " Readers should be able to see responsibility, accountability, and collaboration at a glance."
+        f" {focus_line}."
+    )
+
+
+def _rewrite_evaluation_readiness(text: str, title: str, focus_line: str) -> str:
+    sentences = _sentence_list(text)
+    base = " ".join(sentences[:3]) if sentences else text
+    return (
+        f"{base}\n\n"
+        "Add a practical monitoring and evaluation structure: what will be tracked, which indicators will be used, who will collect the data, when reporting will occur, and how the results will inform implementation decisions."
+        " Tie the evaluation approach directly to the project outputs and intended outcomes."
+        f" {focus_line}."
+    )
+
+
+def _rewrite_risk_feasibility(text: str, title: str, focus_line: str) -> str:
+    sentences = _sentence_list(text)
+    base = " ".join(sentences[:3]) if sentences else text
+    return (
+        f"{base}\n\n"
+        "Strengthen feasibility by naming the main delivery risks or constraints, explaining how the team will manage them, and showing why the proposed timeline and responsibilities are realistic."
+        " Include at least one contingency or mitigation approach for the most material risk."
+        f" {focus_line}."
+    )
+
+
+def _rewrite_sustainability(text: str, title: str, focus_line: str) -> str:
+    sentences = _sentence_list(text)
+    base = " ".join(sentences[:3]) if sentences else text
+    return (
+        f"{base}\n\n"
+        "Explain what happens after the grant period by describing how the outputs will be maintained, expanded, adopted operationally, or funded in the longer term."
+        " Make the continuation path tangible rather than implying that benefits will simply persist on their own."
+        f" {focus_line}."
+    )
+
+
+def _rewrite_structural_readiness(text: str, title: str, focus_line: str) -> str:
+    sentences = _sentence_list(text)
+    base = " ".join(sentences[:2]) if sentences else text
+    return (
+        f"{base}\n\n"
+        "Round out the section with the missing structural elements a reviewer expects: the main activity, who is responsible, when it will happen, what will be delivered, and how success will be checked."
+        " The revised section should feel complete enough to stand on its own in a submission-ready proposal."
         f" {focus_line}."
     )
 
@@ -684,7 +777,7 @@ def _rewrite_generic(text: str, title: str, focus_line: str, *, issue_message: s
     issue_context = f" This revision addresses: {issue_message}." if issue_message else ""
     return (
         f"{base}\n\n"
-        f"Strengthened revision: clarify the main activity, name the responsible parties, describe the intended output, and state the expected project value or beneficiary outcome.{issue_context} {focus_line}."
+        f"Strengthened revision: clarify the main activity, name the responsible parties, describe the intended output, state the expected project value or beneficiary outcome, and add at least one concrete implementation detail that a reviewer can verify.{issue_context} {focus_line}."
     )
 
 
@@ -855,7 +948,7 @@ def _word_limit_warnings(section_text: str, word_limit: int | None) -> List[Warn
         return []
     word_count = len(re.findall(r"\b\w+\b", section_text or ""))
     warnings: List[WarningEntry] = []
-    if word_count > word_limit:
+    if word_count > word_limit and not _looks_like_structured_prompt_response(section_text):
         warnings.append(
             WarningEntry(
                 type="word_limit_exceeded",
@@ -872,6 +965,24 @@ def _word_limit_warnings(section_text: str, word_limit: int | None) -> List[Warn
             )
         )
     return warnings
+
+
+def _looks_like_structured_prompt_response(text: str) -> bool:
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    if len(lines) < 6:
+        return False
+
+    heading_like = 0
+    for line in lines:
+        wc = len(line.split())
+        if wc > 10:
+            continue
+        if line.endswith(".") or line.endswith("?"):
+            continue
+        if re.match(r"^[A-Z][A-Za-z0-9&/()' -]+$", line):
+            heading_like += 1
+
+    return heading_like >= 4
 
 
 def _dedupe_warnings(warnings: List[WarningEntry]) -> List[WarningEntry]:

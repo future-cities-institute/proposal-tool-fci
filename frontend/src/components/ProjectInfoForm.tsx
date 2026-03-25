@@ -197,7 +197,7 @@ export function ProjectInfoForm({
             </div>
             <div className="space-y-2">
               <Label htmlFor="requested_budget">Requested funding ($) *</Label>
-              <Input id="requested_budget" type="number" {...register("requested_budget")} min={1000} max={50000000} step={5000} />
+              <Input id="requested_budget" type="number" {...register("requested_budget")} min={1000} max={50000000} step={1000} />
               {errors.requested_budget && <p className="text-sm text-destructive">{errors.requested_budget.message}</p>}
             </div>
           </div>
@@ -236,7 +236,7 @@ export function ProjectInfoForm({
               <div>
                 <p className="font-medium text-foreground">Upload supporting documents</p>
                 <p className="text-sm text-muted-foreground">
-                  Add optional PDFs, DOCX files, or TXT notes to help curate the draft content for each proposal section.
+                  Add optional PDFs, DOCX files, or TXT notes to help curate the draft content for each proposal section. Uploaded documents are treated as the highest-priority factual source during generation.
                 </p>
               </div>
               {isParsingSupporting && <Loader2 className="h-4 w-4 animate-spin text-primary" />}
@@ -271,10 +271,23 @@ export function ProjectInfoForm({
               <div className="space-y-2">
                 {supportingDocs.map((doc, index) => (
                   <div key={`${doc.file_name}-${index}`} className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-2">
-                    <div className="flex items-center gap-2 text-sm">
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
                       <Paperclip className="h-4 w-4 text-primary" />
                       <span className="font-medium text-foreground">{doc.file_name}</span>
                       <span className="text-muted-foreground">{doc.raw_text.length.toLocaleString()} chars extracted</span>
+                      <span className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">
+                        {doc.extraction_confidence || "unknown"} extraction
+                      </span>
+                      {typeof doc.section_count === "number" && (
+                        <span className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">
+                          {doc.section_count} sections
+                        </span>
+                      )}
+                      {typeof doc.prompt_count === "number" && doc.prompt_count > 0 && (
+                        <span className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">
+                          {doc.prompt_count} prompts
+                        </span>
+                      )}
                     </div>
                     <Button
                       type="button"

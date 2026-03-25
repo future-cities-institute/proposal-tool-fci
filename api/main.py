@@ -53,6 +53,9 @@ app.add_middleware(
 class SupportingDocument(BaseModel):
     file_name: str
     raw_text: str = ""
+    extraction_confidence: str = "unknown"
+    section_count: int = 0
+    prompt_count: int = 0
 
 
 class ProjectProfile(BaseModel):
@@ -94,6 +97,7 @@ class SectionSpec(BaseModel):
     title: str
     guidance: str = ""
     word_limit: Optional[int] = None
+    prompt_items: List[Dict[str, Any]] = []
 
 
 class RequirementsBody(BaseModel):
@@ -422,7 +426,13 @@ async def parse_grant(file: UploadFile = File(...)):
     req_dict = {
         "grant_name": requirements.get("grant_name"),
         "sections": [
-            {"key": s.get("key"), "title": s.get("title"), "guidance": s.get("guidance", ""), "word_limit": s.get("word_limit")}
+            {
+                "key": s.get("key"),
+                "title": s.get("title"),
+                "guidance": s.get("guidance", ""),
+                "word_limit": s.get("word_limit"),
+                "prompt_items": s.get("prompt_items", []),
+            }
             for s in requirements.get("sections", [])
         ],
         "eligibility": requirements.get("eligibility", []),
