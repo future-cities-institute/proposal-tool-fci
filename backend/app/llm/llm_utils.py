@@ -335,6 +335,10 @@ def _prefill_prompt_response(
     profile: Dict[str, Any],
     supporting_refs: List[Dict[str, Any]],
 ) -> str:
+    explicit_value = _normalize_text_snippet(str(prompt_item.get("response_value") or ""))
+    if explicit_value:
+        return explicit_value
+
     prompt_text = str(prompt_item.get("prompt_text") or "").strip()
     response_style = str(prompt_item.get("response_style") or "")
     source_texts = _source_texts_for_prompt(profile, supporting_refs)
@@ -737,7 +741,7 @@ def _format_prompt_response_section(section_title: str, responses: List[Dict[str
         heading = str(response.get("heading") or response.get("prompt_text") or "").strip()
         text = str(response.get("text") or "").strip()
         if not text:
-            continue
+            text = "[No answer generated]"
         if heading:
             blocks.append(f"{heading}\n{text}")
         else:
@@ -898,7 +902,7 @@ def _structured_heading_for_prompt(prompt_item: Dict[str, Any]) -> str:
     if prompt_text:
         prompt_text = re.sub(r"\s+", " ", prompt_text)
     if prompt_id and prompt_text:
-        return f"{prompt_id}. {prompt_text[:110]}".strip()
+        return f"{prompt_id}: {prompt_text[:110]}".strip()
     return prompt_text[:110] if prompt_text else prompt_id
 
 
@@ -978,6 +982,18 @@ def _validate_structured_prompt_response(prompt_item: Dict[str, Any], text: str)
         return first_line[:280]
 
     return cleaned
+
+
+def _structured_prompt_requires_deterministic_answer(prompt_item: Dict[str, Any]) -> bool:
+    response_style = str(prompt_item.get("response_style") or "")
+    return response_style in {
+        "field",
+        "selection",
+        "multi_selection",
+        "yes_no_explanation",
+        "fixed_attestation",
+        "upload_placeholder",
+    }
 
 
 def _section_purpose_generation_instructions(section_purpose: str) -> List[str]:
@@ -1223,6 +1239,8 @@ def _generate_prompt_aware_sections(
                 response_map[prompt_id] = prefilled
                 response_blocks.append({"prompt_id": prompt_id, "heading": heading, "text": prefilled})
                 continue
+            if _structured_prompt_requires_deterministic_answer(prompt_item):
+                continue
             prompt_payload = {
                 **shared_payload,
                 "prompt_item": prompt_item,
@@ -1270,6 +1288,8 @@ def _generate_prompt_aware_sections(
                 response_map[prompt_id] = prefilled
                 response_blocks.append({"prompt_id": prompt_id, "heading": heading, "text": prefilled})
                 continue
+            if _structured_prompt_requires_deterministic_answer(prompt_item):
+                continue
             fallback_payload = {
                 **shared_payload,
                 "prompt_item": prompt_item,
@@ -1297,16 +1317,15 @@ def _generate_prompt_aware_sections(
         ordered_responses: List[Dict[str, Any]] = []
         for prompt_item in prompt_items:
             prompt_id = str(prompt_item.get("prompt_id") or "")
-            if prompt_id in response_map:
-                ordered_responses.append(
-                    {
-                        "prompt_id": prompt_id,
-                        "heading": next((block["heading"] for block in response_blocks if block["prompt_id"] == prompt_id), _structured_heading_for_prompt(prompt_item)),
-                        "text": response_map[prompt_id],
-                        "prompt_text": str(prompt_item.get("prompt_text") or ""),
-                        "response_style": str(prompt_item.get("response_style") or ""),
-                    }
-                )
+            ordered_responses.append(
+                {
+                    "prompt_id": prompt_id,
+                    "heading": next((block["heading"] for block in response_blocks if block["prompt_id"] == prompt_id), _structured_heading_for_prompt(prompt_item)),
+                    "text": response_map.get(prompt_id, ""),
+                    "prompt_text": str(prompt_item.get("prompt_text") or ""),
+                    "response_style": str(prompt_item.get("response_style") or ""),
+                }
+            )
         formatted = _format_section_output_by_purpose(
             str(section.get("title") or ""),
             ordered_responses,

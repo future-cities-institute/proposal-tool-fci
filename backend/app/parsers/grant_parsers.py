@@ -10,6 +10,42 @@ logger = logging.getLogger(__name__)
 CHAT_MODEL = os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini")
 VALID_SECTION_ROMANS = {"I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"}
 QUESTION_ID_PATTERN = r"(?:Q\d+[a-z]?|\d+(?:\.[A-Za-z0-9]+)*)"
+PROMPT_MATCH_STOPWORDS = {
+    "the", "and", "for", "that", "this", "with", "from", "your", "please", "provide",
+    "enter", "share", "what", "which", "about", "more", "than", "into", "over",
+    "have", "has", "will", "would", "should", "could", "their", "organization",
+    "project", "application", "below", "following", "information", "select", "describe",
+    "explain", "list", "identify", "required", "response", "question", "public", "services",
+}
+
+def _normalize_text_snippet(text: str) -> str:
+    return re.sub(r"\s+", " ", text or "").strip()
+
+
+def _matching_tokens(text: str) -> list[str]:
+    words = [w.lower() for w in re.findall(r"[A-Za-z][A-Za-z/&'-]{2,}", text or "")]
+    return [word for word in words if word not in PROMPT_MATCH_STOPWORDS][:12]
+
+
+def _read_uploaded_file_bytes(uploaded_file) -> bytes:
+    if hasattr(uploaded_file, "getvalue"):
+        try:
+            data = uploaded_file.getvalue()
+            return data if isinstance(data, (bytes, bytearray)) else bytes(data or b"")
+        except Exception:
+            pass
+    if hasattr(uploaded_file, "read"):
+        try:
+            if hasattr(uploaded_file, "seek"):
+                uploaded_file.seek(0)
+            data = uploaded_file.read()
+            if hasattr(uploaded_file, "seek"):
+                uploaded_file.seek(0)
+            return data if isinstance(data, (bytes, bytearray)) else bytes(data or b"")
+        except Exception:
+            return b""
+    return b""
+
 
 def _read_txt(file) -> str:
     return file.getvalue().decode("utf-8", errors="ignore")
@@ -70,6 +106,262 @@ def _read_docx(file) -> str:
         import docx  # python-docx
     except Exception:
         return ""
+
+
+def _document_ai_is_configured() -> bool:
+    return bool(
+        os.getenv("GOOGLE_CLOUD_PROJECT")
+        and os.getenv("DOCUMENTAI_LOCATION")
+        and os.getenv("DOCUMENTAI_PROCESSOR_ID")
+    )
+
+
+def _docai_text_from_anchor(full_text: str, text_anchor: Any) -> str:
+    if not full_text or not text_anchor or not getattr(text_anchor, "text_segments", None):
+        return ""
+    parts: list[str] = []
+    for segment in text_anchor.text_segments:
+        try:
+            start = int(getattr(segment, "start_index", 0) or 0)
+            end = int(getattr(segment, "end_index", 0) or 0)
+        except Exception:
+            continue
+        if end <= start:
+            continue
+        parts.append(full_text[start:end])
+    return _normalize_text_snippet(" ".join(parts))
+
+
+def _docai_layout_text(full_text: str, layout: Any) -> str:
+    if not layout:
+        return ""
+    return _docai_text_from_anchor(full_text, getattr(layout, "text_anchor", None))
+
+
+def _build_pdf_shards(file_bytes: bytes, pages_per_shard: int = 15) -> list[bytes]:
+    try:
+        from pypdf import PdfReader, PdfWriter
+    except Exception:
+        try:
+            import PyPDF2
+            PdfReader = PyPDF2.PdfReader
+            PdfWriter = PyPDF2.PdfWriter
+        except Exception:
+            return [file_bytes]
+
+    try:
+        reader = PdfReader(BytesIO(file_bytes))
+        total_pages = len(reader.pages)
+        if total_pages <= pages_per_shard:
+            return [file_bytes]
+
+        shards: list[bytes] = []
+        for start in range(0, total_pages, pages_per_shard):
+            writer = PdfWriter()
+            for page_index in range(start, min(start + pages_per_shard, total_pages)):
+                writer.add_page(reader.pages[page_index])
+            buffer = BytesIO()
+            writer.write(buffer)
+            shards.append(buffer.getvalue())
+        return shards or [file_bytes]
+    except Exception:
+        return [file_bytes]
+
+
+def _extract_document_ai_payload(
+    client: Any,
+    documentai: Any,
+    processor_name: str,
+    file_bytes: bytes,
+    mime_type: str,
+) -> tuple[str, list[str], int, int, int, list[dict[str, str]]]:
+    raw_document = documentai.RawDocument(content=file_bytes, mime_type=mime_type)
+    result = client.process_document(
+        request=documentai.ProcessRequest(
+            name=processor_name,
+            raw_document=raw_document,
+            imageless_mode=True,
+        )
+    )
+    document = result.document
+    full_text = str(getattr(document, "text", "") or "").strip()
+    augmented_blocks: list[str] = [full_text] if full_text else []
+    form_field_count = 0
+    table_count = 0
+    page_count = 0
+    extracted_fields: list[dict[str, str]] = []
+
+    for page in getattr(document, "pages", []) or []:
+        page_count += 1
+        for form_field in getattr(page, "form_fields", []) or []:
+            key_text = _docai_layout_text(full_text, getattr(form_field, "field_name", None))
+            value_text = _docai_layout_text(full_text, getattr(form_field, "field_value", None))
+            if not key_text:
+                continue
+            form_field_count += 1
+            if value_text:
+                extracted_fields.append({"key_text": key_text, "value_text": value_text})
+            if value_text:
+                augmented_blocks.append(f"{key_text}\nRESPONSE: {value_text}")
+            else:
+                augmented_blocks.append(f"{key_text}\nRESPONSE:")
+
+        for table in getattr(page, "tables", []) or []:
+            table_count += 1
+            row_lines: list[str] = []
+            header_cells = []
+            for header_row in getattr(table, "header_rows", []) or []:
+                header_values = [
+                    _docai_layout_text(full_text, getattr(cell, "layout", None))
+                    for cell in getattr(header_row, "cells", []) or []
+                ]
+                header_cells.extend([value for value in header_values if value])
+            if header_cells:
+                row_lines.append(" | ".join(header_cells))
+            for body_row in getattr(table, "body_rows", []) or []:
+                body_values = [
+                    _docai_layout_text(full_text, getattr(cell, "layout", None))
+                    for cell in getattr(body_row, "cells", []) or []
+                ]
+                body_values = [value for value in body_values if value]
+                if body_values:
+                    row_lines.append(" | ".join(body_values))
+            if row_lines:
+                augmented_blocks.append("\n".join(row_lines))
+
+    return full_text, augmented_blocks, page_count, form_field_count, table_count, extracted_fields
+
+
+def _score_extracted_field_for_prompt(prompt_item: dict[str, Any], field: dict[str, str]) -> int:
+    prompt_id = str(prompt_item.get("prompt_id") or "").strip().lower()
+    prompt_text = str(prompt_item.get("prompt_text") or "")
+    field_key = str(field.get("key_text") or "")
+    field_value = str(field.get("value_text") or "").strip()
+    if not field_key or not field_value:
+        return 0
+
+    prompt_tokens = _matching_tokens(prompt_text)
+    field_tokens = set(_matching_tokens(field_key))
+    score = sum(2 for token in prompt_tokens if token in field_tokens)
+
+    prompt_text_norm = _normalize_text_snippet(prompt_text).lower()
+    field_key_norm = _normalize_text_snippet(field_key).lower()
+
+    if prompt_id and prompt_id in field_key_norm:
+        score += 4
+    if prompt_text_norm and prompt_text_norm[:50] in field_key_norm:
+        score += 4
+    if "email" in prompt_text_norm and "@" in field_value:
+        score += 3
+    if "website" in prompt_text_norm and re.search(r"https?://|www\.", field_value, flags=re.I):
+        score += 3
+    if "budget" in prompt_text_norm and re.search(r"\$\s?\d", field_value):
+        score += 3
+    if "year" in prompt_text_norm and re.search(r"\b(?:19|20)\d{2}\b", field_value):
+        score += 2
+    if "employee" in prompt_text_norm and re.search(r"\b\d+\b", field_value):
+        score += 2
+    return score
+
+
+def _bind_extracted_values_to_sections(sections: list[dict], extracted_fields: list[dict[str, str]]) -> list[dict]:
+    if not sections or not extracted_fields:
+        return sections
+
+    for section in sections:
+        prompt_items = section.get("prompt_items") or []
+        bound_prompt_items: list[dict[str, Any]] = []
+        for prompt_item in prompt_items:
+            updated = dict(prompt_item)
+            if updated.get("response_value"):
+                bound_prompt_items.append(updated)
+                continue
+            ranked = sorted(
+                extracted_fields,
+                key=lambda field: _score_extracted_field_for_prompt(updated, field),
+                reverse=True,
+            )
+            best = ranked[0] if ranked else None
+            best_score = _score_extracted_field_for_prompt(updated, best) if best else 0
+            if best and best_score >= 4:
+                updated["response_value"] = str(best.get("value_text") or "").strip()
+                updated["source_origin"] = "document_ai_form_field"
+                updated["source_confidence"] = "high" if best_score >= 7 else "medium"
+            bound_prompt_items.append(updated)
+        section["prompt_items"] = bound_prompt_items
+    return sections
+
+
+def _extract_sections_with_document_ai(file_bytes: bytes, mime_type: str) -> tuple[list[dict], str, dict[str, Any], str | None]:
+    project_id = os.getenv("GOOGLE_CLOUD_PROJECT")
+    location = os.getenv("DOCUMENTAI_LOCATION")
+    processor_id = os.getenv("DOCUMENTAI_PROCESSOR_ID")
+    if not project_id or not location or not processor_id:
+        return [], "", {}, "document_ai_not_configured"
+    if not file_bytes:
+        return [], "", {}, "empty_file_bytes"
+
+    try:
+        from google.api_core.client_options import ClientOptions
+        from google.cloud import documentai
+    except Exception as exc:
+        return [], "", {}, f"documentai_sdk_unavailable:{type(exc).__name__}"
+
+    try:
+        endpoint = f"{location}-documentai.googleapis.com"
+        client = documentai.DocumentProcessorServiceClient(
+            client_options=ClientOptions(api_endpoint=endpoint)
+        )
+        processor_name = client.processor_path(project_id, location, processor_id)
+    except Exception as exc:
+        logger.exception("Document AI processing failed")
+        return [], "", {}, f"{type(exc).__name__}: {exc}"
+
+    shard_count = 1
+    total_pages = 0
+    total_form_fields = 0
+    total_tables = 0
+    combined_blocks: list[str] = []
+    full_text_parts: list[str] = []
+    extracted_fields: list[dict[str, str]] = []
+
+    try:
+        shards = _build_pdf_shards(file_bytes, pages_per_shard=15) if mime_type == "application/pdf" else [file_bytes]
+        shard_count = len(shards)
+        for shard_bytes in shards:
+            full_text, augmented_blocks, page_count, form_field_count, table_count, shard_fields = _extract_document_ai_payload(
+                client,
+                documentai,
+                processor_name,
+                shard_bytes,
+                mime_type,
+            )
+            if full_text:
+                full_text_parts.append(full_text)
+            combined_blocks.extend(augmented_blocks)
+            extracted_fields.extend(shard_fields)
+            total_pages += page_count
+            total_form_fields += form_field_count
+            total_tables += table_count
+    except Exception as exc:
+        logger.exception("Document AI processing failed")
+        return [], "", {}, f"{type(exc).__name__}: {exc}"
+
+    full_text = "\n\n".join(part for part in full_text_parts if part).strip()
+    augmented_text = "\n\n".join(block for block in combined_blocks if block).strip()
+    sections = _extract_sections_from_text(augmented_text)
+    sections = _bind_extracted_values_to_sections(sections, extracted_fields)
+    meta = {
+        "page_count": total_pages,
+        "form_field_count": total_form_fields,
+        "table_count": total_tables,
+        "extracted_field_count": len(extracted_fields),
+        "shard_count": shard_count,
+        "used_augmented_text": bool(augmented_text and augmented_text != full_text),
+        "processor_id": processor_id,
+        "location": location,
+    }
+    return sections, augmented_text or full_text, meta, None
     try:
         doc = docx.Document(file)
         return "\n".join([p.text for p in doc.paragraphs])
@@ -660,6 +952,9 @@ def _normalize_prompt_item_schema(prompt_item: dict[str, Any], section_key: str)
         "options": prompt_item.get("options") or [],
         "conditional_on_previous": prompt_item.get("conditional_on_previous"),
         "parent_prompt_id": prompt_item.get("parent_prompt_id"),
+        "response_value": prompt_item.get("response_value"),
+        "source_confidence": prompt_item.get("source_confidence"),
+        "source_origin": prompt_item.get("source_origin"),
     }
     return normalized
 
@@ -831,6 +1126,104 @@ def _infer_section_purpose(title: str, guidance: str, prompt_items: list[dict]) 
         return "structured_form"
 
     return "narrative"
+
+
+def _prompt_semantic_bucket(prompt_item: dict[str, Any]) -> str:
+    response_style = str(prompt_item.get("response_style") or "")
+    prompt_type = str(prompt_item.get("prompt_type") or "")
+    prompt_text = str(prompt_item.get("prompt_text") or "").lower()
+    detail_text = str(prompt_item.get("detail_text") or "").lower()
+    haystack = f"{prompt_text}\n{detail_text}"
+
+    if response_style in {"fixed_attestation", "yes_no_explanation"} or re.search(
+        r"\b(certification|certify|attestation|compliance|ethics|privacy|consent|declaration|disclosure|conflict of interest)\b",
+        haystack,
+    ):
+        return "compliance_attestation"
+    if response_style in {"budget_row", "milestone_row"} or prompt_type in {"budget_row", "milestone_row"} or re.search(
+        r"\b(budget|allocation|funding request|milestone|timeline|timeframe|workplan|schedule)\b",
+        haystack,
+    ):
+        return "budget_timeline"
+    if response_style in {"field", "selection", "multi_selection", "upload_placeholder"} or prompt_type in {
+        "short_field",
+        "select_one",
+        "multi_select",
+        "upload",
+    }:
+        return "structured_form"
+    return "narrative"
+
+
+def _repair_section_prompt_assignment(sections: list[dict]) -> list[dict]:
+    if not sections:
+        return sections
+
+    target_sections: dict[str, list[dict]] = {}
+    for section in sections:
+        purpose = str(section.get("section_purpose") or "narrative")
+        target_sections.setdefault(purpose, []).append(section)
+
+    repaired_sections: list[dict] = []
+    displaced_prompts: dict[str, list[dict]] = {str(section.get("key") or ""): [] for section in sections}
+
+    for index, section in enumerate(sections):
+        current_key = str(section.get("key") or "")
+        current_purpose = str(section.get("section_purpose") or "narrative")
+        prompt_items = section.get("prompt_items") or []
+        kept_prompts: list[dict] = []
+
+        for prompt_item in prompt_items:
+            bucket = _prompt_semantic_bucket(prompt_item)
+            if bucket == current_purpose or current_purpose in {"narrative", "attachments", "structured_form"}:
+                kept_prompts.append(prompt_item)
+                continue
+
+            # Keep this repair narrow: only pull obviously misplaced prompts out of
+            # compliance/certification and budget/timeline sections.
+            if current_purpose not in {"compliance_attestation", "budget_timeline"}:
+                kept_prompts.append(prompt_item)
+                continue
+
+            if current_purpose == "compliance_attestation" and bucket != "budget_timeline":
+                kept_prompts.append(prompt_item)
+                continue
+            if current_purpose == "budget_timeline" and bucket not in {"compliance_attestation"}:
+                kept_prompts.append(prompt_item)
+                continue
+
+            candidates = target_sections.get(bucket) or []
+            if not candidates:
+                kept_prompts.append(prompt_item)
+                continue
+
+            nearest = min(
+                candidates,
+                key=lambda candidate: abs(
+                    sections.index(candidate) - index
+                ),
+            )
+            displaced_prompts[str(nearest.get("key") or "")].append(prompt_item)
+
+        section = dict(section)
+        section["prompt_items"] = kept_prompts
+        if len(kept_prompts) != len(prompt_items):
+            section.setdefault("parser_diagnostics", []).append("prompt_reassignment_applied")
+        repaired_sections.append(section)
+
+    final_sections: list[dict] = []
+    for section in repaired_sections:
+        key = str(section.get("key") or "")
+        appended = displaced_prompts.get(key) or []
+        if appended:
+            merged = list(section.get("prompt_items") or []) + appended
+            section["prompt_items"] = merged
+            guidance_parts = [str(item.get("prompt_text") or "").strip() for item in merged if str(item.get("prompt_text") or "").strip()]
+            section["guidance"] = "\n".join(guidance_parts)[:3000]
+            section.setdefault("parser_diagnostics", []).append("prompt_reassignment_received")
+        final_sections.append(section)
+
+    return final_sections
 
 
 def _extract_question_prompts(guidance: str, max_prompts: int = 8) -> list[dict]:
@@ -1065,7 +1458,7 @@ def _normalize_sections(sections: list[dict]) -> list[dict]:
 
         out.append(item)
 
-    return out
+    return _repair_section_prompt_assignment(out)
 
 
 def _resolve_section_word_limit(
@@ -1251,6 +1644,8 @@ def parse_grant_upload_to_requirements(uploaded_file) -> Tuple[Dict[str, Any] | 
     """
     name = uploaded_file.name.lower()
 
+    file_bytes = _read_uploaded_file_bytes(uploaded_file)
+
     if name.endswith(".txt"):
         raw = _read_txt(uploaded_file)
     elif name.endswith(".pdf"):
@@ -1265,9 +1660,28 @@ def parse_grant_upload_to_requirements(uploaded_file) -> Tuple[Dict[str, Any] | 
     sections = heuristic_sections
     parser_mode = "heuristic"
     llm_used = False
+    docai_used = False
+    docai_error: str | None = None
+    docai_meta: dict[str, Any] = {}
     llm_error: str | None = None
     fallback_reasons: list[str] = []
     diagnostics: list[str] = []
+
+    if name.endswith(".pdf") and _document_ai_is_configured():
+        docai_sections, docai_raw, docai_meta, docai_error = _extract_sections_with_document_ai(
+            file_bytes,
+            "application/pdf",
+        )
+        docai_used = True
+        if docai_raw and len(docai_raw) >= len(raw):
+            raw = docai_raw.strip()
+        if len(docai_sections) >= 2:
+            heuristic_sections = docai_sections
+            sections = docai_sections
+            parser_mode = "document_ai"
+            diagnostics.append("document_ai_selected")
+        else:
+            diagnostics.append("document_ai_did_not_return_enough_sections")
 
     should_use_llm, fallback_reasons = _should_use_llm_fallback(raw, heuristic_sections)
     diagnostics.extend(fallback_reasons)
@@ -1288,15 +1702,17 @@ def parse_grant_upload_to_requirements(uploaded_file) -> Tuple[Dict[str, Any] | 
     heuristic_titles_preview = [str(s.get("title") or "") for s in heuristic_sections[:8]]
 
     logger.info(
-        "Grant parser completed file=%s mode=%s confidence=%s raw_text_length=%s heuristic_sections=%s final_sections=%s llm_used=%s reasons=%s llm_error=%s",
+        "Grant parser completed file=%s mode=%s confidence=%s raw_text_length=%s heuristic_sections=%s final_sections=%s docai_used=%s llm_used=%s reasons=%s docai_error=%s llm_error=%s",
         uploaded_file.name,
         parser_mode,
         confidence,
         len(raw),
         len(heuristic_sections),
         len(sections),
+        docai_used,
         llm_used,
         ",".join(fallback_reasons) or "none",
+        docai_error or "none",
         llm_error or "none",
     )
 
@@ -1316,6 +1732,13 @@ def parse_grant_upload_to_requirements(uploaded_file) -> Tuple[Dict[str, Any] | 
             "raw_text_length": len(raw),
             "heuristic_section_count": len(heuristic_sections),
             "final_section_count": len(sections),
+            "document_ai_used": docai_used,
+            "document_ai_error": docai_error,
+            "document_ai_page_count": docai_meta.get("page_count"),
+            "document_ai_form_field_count": docai_meta.get("form_field_count"),
+            "document_ai_table_count": docai_meta.get("table_count"),
+            "document_ai_used_augmented_text": docai_meta.get("used_augmented_text"),
+            "document_ai_location": docai_meta.get("location"),
             "llm_fallback_used": llm_used,
             "llm_error": llm_error,
             "fallback_reasons": fallback_reasons,
