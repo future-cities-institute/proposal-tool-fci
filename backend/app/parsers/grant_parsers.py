@@ -349,7 +349,8 @@ def _extract_sections_with_document_ai(file_bytes: bytes, mime_type: str) -> tup
 
     full_text = "\n\n".join(part for part in full_text_parts if part).strip()
     augmented_text = "\n\n".join(block for block in combined_blocks if block).strip()
-    sections = _extract_sections_from_text(augmented_text)
+    structure_text = full_text or augmented_text
+    sections = _extract_sections_from_text(structure_text)
     sections = _bind_extracted_values_to_sections(sections, extracted_fields)
     meta = {
         "page_count": total_pages,
@@ -357,11 +358,11 @@ def _extract_sections_with_document_ai(file_bytes: bytes, mime_type: str) -> tup
         "table_count": total_tables,
         "extracted_field_count": len(extracted_fields),
         "shard_count": shard_count,
-        "used_augmented_text": bool(augmented_text and augmented_text != full_text),
+        "used_augmented_text": bool(structure_text == augmented_text and augmented_text and augmented_text != full_text),
         "processor_id": processor_id,
         "location": location,
     }
-    return sections, augmented_text or full_text, meta, None
+    return sections, structure_text, meta, None
     try:
         doc = docx.Document(file)
         return "\n".join([p.text for p in doc.paragraphs])
@@ -824,13 +825,11 @@ def _extract_sections_from_question_template(lines: list[str]) -> list[dict]:
             return
         prompt_items = current_section.get("prompt_items", [])
         if prompt_items:
-            guidance_lines = []
-            for item in prompt_items:
-                guidance_lines.append(item.get("prompt_text", ""))
-                detail_text = str(item.get("detail_text") or "").strip()
-                if detail_text:
-                    guidance_lines.append(detail_text)
-            current_section["guidance"] = "\n".join(line for line in guidance_lines if line).strip()[:3000]
+            current_section["guidance"] = "\n".join(
+                str(item.get("prompt_text") or "").strip()
+                for item in prompt_items
+                if str(item.get("prompt_text") or "").strip()
+            )[:3000]
         sections.append(current_section)
         current_section = None
 
@@ -1097,9 +1096,6 @@ def _infer_section_purpose(title: str, guidance: str, prompt_items: list[dict]) 
     prompt_types = [str(item.get("prompt_type") or "narrative") for item in (prompt_items or [])]
     prompt_count = len(prompt_types)
 
-    if re.search(r"\b(attachment|supporting document|upload|appendix|appendices|supplemental)\b", haystack):
-        return "attachments"
-
     if re.search(r"\b(certification|attestation|compliance|ethics|privacy|consent|declaration|disclosure|conflict of interest)\b", haystack):
         return "compliance_attestation"
 
@@ -1124,6 +1120,9 @@ def _infer_section_purpose(title: str, guidance: str, prompt_items: list[dict]) 
 
     if re.search(r"\b(organization|submitter|applicant|contact|profile|eligibility)\b", haystack):
         return "structured_form"
+
+    if re.search(r"\b(attachment|supporting document|upload|appendix|appendices|supplemental)\b", haystack):
+        return "attachments"
 
     return "narrative"
 
@@ -1226,7 +1225,7 @@ def _repair_section_prompt_assignment(sections: list[dict]) -> list[dict]:
     return final_sections
 
 
-def _extract_question_prompts(guidance: str, max_prompts: int = 8) -> list[dict]:
+def _extract_question_prompts(guidance: str, max_prompts: int = 25) -> list[dict]:
     prompts: list[dict] = []
     seen: set[str] = set()
     trigger = re.compile(
@@ -1274,6 +1273,17 @@ def _extract_question_prompts(guidance: str, max_prompts: int = 8) -> list[dict]
         if len(prompts) >= max_prompts:
             break
     return prompts
+
+
+def _summarize_section_guidance(guidance: str, prompt_items: list[dict]) -> str:
+    prompt_texts = [
+        str(item.get("prompt_text") or "").strip()
+        for item in (prompt_items or [])
+        if str(item.get("prompt_text") or "").strip()
+    ]
+    if prompt_texts:
+        return "\n".join(prompt_texts[:12])[:3000]
+    return str(guidance or "").strip()[:3000]
 
 
 def _expand_compound_prompt(line: str) -> list[str]:
@@ -1417,7 +1427,7 @@ def _normalize_sections(sections: list[dict]) -> list[dict]:
         }
         prompt_items = sec.get("prompt_items")
         if isinstance(prompt_items, list) and prompt_items:
-            item["prompt_items"] = prompt_items[:8]
+            item["prompt_items"] = prompt_items
         else:
             inferred_prompts = _extract_question_prompts(guidance)
             if inferred_prompts:
@@ -1428,19 +1438,7 @@ def _normalize_sections(sections: list[dict]) -> list[dict]:
             for prompt_item in item.get("prompt_items", [])
         ]
         item["prompt_items"] = prompt_items_out
-
-        if _should_normalize_prompt_items_with_llm(item):
-            normalized_prompt_items, normalization_error = _normalize_prompt_items_with_llm(item)
-            if normalized_prompt_items:
-                item["prompt_items"] = [
-                    _normalize_prompt_item_schema(prompt_item, key)
-                    for prompt_item in normalized_prompt_items
-                ]
-                prompt_items_out = item["prompt_items"]
-            elif normalization_error:
-                item.setdefault("parser_diagnostics", []).append(
-                    f"prompt_normalization_failed:{normalization_error}"
-                )
+        item["guidance"] = _summarize_section_guidance(guidance, prompt_items_out)
 
         section_word_limit = _resolve_section_word_limit(
             title=title,
@@ -1458,7 +1456,7 @@ def _normalize_sections(sections: list[dict]) -> list[dict]:
 
         out.append(item)
 
-    return _repair_section_prompt_assignment(out)
+    return out
 
 
 def _resolve_section_word_limit(

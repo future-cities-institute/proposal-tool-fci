@@ -740,6 +740,15 @@ def _format_prompt_response_section(section_title: str, responses: List[Dict[str
     for response in responses:
         heading = str(response.get("heading") or response.get("prompt_text") or "").strip()
         text = str(response.get("text") or "").strip()
+        if response.get("is_container"):
+            text = text or str(response.get("detail_text") or "").strip()
+            if heading and text:
+                blocks.append(f"{heading}\n{text}")
+            elif heading:
+                blocks.append(heading)
+            elif text:
+                blocks.append(text)
+            continue
         if not text:
             text = "[No answer generated]"
         if heading:
@@ -761,6 +770,8 @@ def _is_structured_response_style(response_style: str) -> bool:
 
 
 def _should_preserve_prompt_labels(section_purpose: str, responses: List[Dict[str, Any]]) -> bool:
+    if len(responses) > 1:
+        return True
     if section_purpose in {"structured_form", "budget_timeline", "compliance_attestation", "attachments"}:
         return True
     if len(responses) <= 1:
@@ -895,15 +906,14 @@ def _is_active_prompt(prompt_item: Dict[str, Any], response_map: Dict[str, str])
     parent_response = response_map.get(parent_prompt_id, "")
     return _response_triggers_condition(parent_response, str(trigger))
 
-
 def _structured_heading_for_prompt(prompt_item: Dict[str, Any]) -> str:
     prompt_id = str(prompt_item.get("prompt_id") or "").strip()
-    prompt_text = str(prompt_item.get("prompt_text") or "").strip().rstrip("*").strip()
+    prompt_text = str(prompt_item.get("prompt_text") or "").strip()
     if prompt_text:
         prompt_text = re.sub(r"\s+", " ", prompt_text)
     if prompt_id and prompt_text:
-        return f"{prompt_id}: {prompt_text[:110]}".strip()
-    return prompt_text[:110] if prompt_text else prompt_id
+        return f"{prompt_id}: {prompt_text}".strip()
+    return prompt_text if prompt_text else prompt_id
 
 
 def _normalize_selection_answer(text: str, options: List[str], *, allow_multiple: bool) -> str:
@@ -1020,9 +1030,9 @@ def _section_purpose_generation_instructions(section_purpose: str) -> List[str]:
             "Do not invent attachment names or content that were not provided.",
         ]
     return [
-        "Write this as a coherent narrative section rather than a form dump.",
-        "Answer the active prompts in order, but synthesize them into polished prose with smooth transitions.",
-        "Use short inline subheadings only if they materially improve clarity.",
+        "Answer each active prompt directly in order.",
+        "Preserve the prompt headings and numbering in the final section output.",
+        "Keep each answer context-aware, but do not merge multiple prompts into one blended response.",
     ]
 
 
@@ -1191,7 +1201,7 @@ def _generate_prompt_aware_sections(
             "rag_use_case": use_case_norm,
         }
 
-        if section_purpose == "narrative":
+        if section_purpose == "narrative" and len(prompt_items) <= 1:
             active_prompt_items = [item for item in prompt_items if _is_active_prompt(item, response_map)]
             if not active_prompt_items:
                 continue
@@ -1267,7 +1277,7 @@ def _generate_prompt_aware_sections(
             if not text:
                 continue
             prompt_id = str(data.get("prompt_id") or prompt_item.get("prompt_id") or "")
-            heading = str(data.get("heading") or _structured_heading_for_prompt(prompt_item)).strip()
+            heading = _structured_heading_for_prompt(prompt_item)
             response_map[prompt_id] = text
             response_blocks.append({"prompt_id": prompt_id, "heading": heading, "text": text})
 
@@ -1310,7 +1320,7 @@ def _generate_prompt_aware_sections(
             if not text:
                 continue
             prompt_id = str(data.get("prompt_id") or prompt_item.get("prompt_id") or "")
-            heading = str(data.get("heading") or _structured_heading_for_prompt(prompt_item)).strip()
+            heading = _structured_heading_for_prompt(prompt_item)
             response_map[prompt_id] = text
             response_blocks.append({"prompt_id": prompt_id, "heading": heading, "text": text})
 

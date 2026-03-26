@@ -127,7 +127,7 @@ def _baseline_section_writer(
     if prompt_items:
         base.append("")
         base.append("Application prompts to answer in this section:")
-        for item in prompt_items[:6]:
+        for item in prompt_items:
             prompt_text = str(item.get("prompt_text") or "").strip()
             if prompt_text:
                 word_limit = item.get("word_limit")

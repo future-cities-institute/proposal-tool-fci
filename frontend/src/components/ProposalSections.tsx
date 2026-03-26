@@ -161,14 +161,24 @@ export function ProposalSections({
                       <div className="space-y-1">
                         {sec.prompt_items.slice(0, 4).map((item) => (
                           <p key={item.prompt_id} className="text-xs text-muted-foreground">
-                            - {item.prompt_text}
+                            - {item.prompt_id ? `${item.prompt_id}: ` : ""}{item.prompt_text}
                             {item.word_limit ? ` (${item.word_limit} words)` : ""}
                           </p>
                         ))}
                         {sec.prompt_items.length > 4 && (
-                          <p className="text-xs text-muted-foreground">
-                            + {sec.prompt_items.length - 4} more prompt{sec.prompt_items.length - 4 === 1 ? "" : "s"}
-                          </p>
+                          <details className="text-xs text-muted-foreground">
+                            <summary className="cursor-pointer select-none">
+                              + {sec.prompt_items.length - 4} more prompt{sec.prompt_items.length - 4 === 1 ? "" : "s"}
+                            </summary>
+                            <div className="mt-2 space-y-1">
+                              {sec.prompt_items.slice(4).map((item) => (
+                                <p key={item.prompt_id} className="text-xs text-muted-foreground">
+                                  - {item.prompt_id ? `${item.prompt_id}: ` : ""}{item.prompt_text}
+                                  {item.word_limit ? ` (${item.word_limit} words)` : ""}
+                                </p>
+                              ))}
+                            </div>
+                          </details>
                         )}
                       </div>
                     </div>
