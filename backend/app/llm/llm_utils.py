@@ -312,8 +312,26 @@ def _extract_first_integer_from_text(text: str) -> str:
 
 def _profile_field_value_for_prompt(prompt_text: str, profile: Dict[str, Any]) -> str:
     lowered = (prompt_text or "").lower()
+    if (
+        "legal name" in lowered
+        or "registered name" in lowered
+        or "name of your organization" in lowered
+        or ("organization" in lowered and "name" in lowered)
+    ):
+        return str(profile.get("applicant_organization") or "").strip()
     if "project" in lowered and "name" in lowered:
         return str(profile.get("project_title") or "").strip()
+    if "funding opportunity" in lowered or "funding program" in lowered:
+        return str(profile.get("funding_opportunity") or "").strip()
+    if "project lead" in lowered or "primary contact" in lowered or "lead applicant" in lowered:
+        return str(profile.get("project_lead") or "").strip()
+    if "funding request" in lowered or "requested budget" in lowered or "amount requested" in lowered:
+        requested_budget = profile.get("requested_budget")
+        if requested_budget is None or requested_budget == "":
+            return ""
+        return str(requested_budget).strip()
+    if "region" in lowered or "province" in lowered or "city" in lowered or "location" in lowered:
+        return str(profile.get("region") or "").strip()
     if "website" in lowered:
         return str(profile.get("website") or "").strip()
     if "summary" in lowered:
@@ -1154,6 +1172,7 @@ def _generate_prompt_aware_sections(
     section_references: Dict[str, List[Dict[str, Any]]],
     supporting_doc_references: Dict[str, List[Dict[str, Any]]],
     use_case_norm: str,
+    coverage_out: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Dict[str, str]:
     out: Dict[str, str] = {}
     grant_name = (
@@ -1336,6 +1355,21 @@ def _generate_prompt_aware_sections(
                     "response_style": str(prompt_item.get("response_style") or ""),
                 }
             )
+        if coverage_out is not None:
+            coverage_out[str(section.get("key"))] = {
+                "section_key": str(section.get("key") or ""),
+                "section_title": str(section.get("title") or ""),
+                "prompts": [
+                    {
+                        "prompt_id": str(item.get("prompt_id") or ""),
+                        "prompt_text": str(item.get("prompt_text") or ""),
+                        "response_style": str(item.get("response_style") or ""),
+                        "answered": bool(str(item.get("text") or "").strip()),
+                        "text": str(item.get("text") or ""),
+                    }
+                    for item in ordered_responses
+                ],
+            }
         formatted = _format_section_output_by_purpose(
             str(section.get("title") or ""),
             ordered_responses,
@@ -1355,6 +1389,77 @@ def _generate_prompt_aware_sections(
     return out
 
 
+def _build_prompt_coverage_map(
+    sections: List[Dict[str, Any]],
+    requirements: Dict[str, Any] | None = None,
+) -> Dict[str, Dict[str, Any]]:
+    requirements_by_key = {
+        str(section.get("key") or ""): section
+        for section in (requirements or {}).get("sections", []) or []
+    }
+    coverage: Dict[str, Dict[str, Any]] = {}
+    for section in sections or []:
+        section_key = str(section.get("key") or "")
+        prompt_items = (
+            section.get("prompt_items")
+            or requirements_by_key.get(section_key, {}).get("prompt_items", [])
+            or []
+        )
+        if not prompt_items:
+            continue
+        coverage[section_key] = {
+            "section_key": section_key,
+            "section_title": str(section.get("title") or ""),
+            "prompts": [
+                {
+                    "prompt_id": str(item.get("prompt_id") or ""),
+                    "prompt_text": str(item.get("prompt_text") or ""),
+                    "response_style": str(item.get("response_style") or ""),
+                    "answered": False,
+                    "text": "",
+                }
+                for item in prompt_items
+                if str(item.get("prompt_id") or "").strip() and str(item.get("prompt_text") or "").strip()
+            ],
+        }
+    return coverage
+
+
+def enhance_sections_with_metadata(
+    draft: Dict[str, Any],
+    requirements: Dict[str, Any] | None = None,
+    profile: Dict[str, Any] | None = None,
+    *,
+    use_rag: bool = True,
+    rag_top_k: int = 6,
+    rag_persist_dir: Optional[str] = None,
+    rag_collection_name: str = "grant_library",
+    use_case: Optional[str] = None,
+) -> Dict[str, Any]:
+    coverage: Dict[str, Dict[str, Any]] = {}
+    enhanced = enhance_sections(
+        draft=draft,
+        requirements=requirements,
+        profile=profile,
+        use_rag=use_rag,
+        rag_top_k=rag_top_k,
+        rag_persist_dir=rag_persist_dir,
+        rag_collection_name=rag_collection_name,
+        use_case=use_case,
+        coverage_out=coverage,
+    )
+    sections = draft.get("sections", []) or []
+    fallback_coverage = _build_prompt_coverage_map(sections, requirements=requirements)
+    for section_key, section_coverage in fallback_coverage.items():
+        if section_key not in coverage:
+            coverage[section_key] = section_coverage
+
+    return {
+        "enhanced": enhanced,
+        "prompt_coverage": coverage,
+    }
+
+
 def enhance_sections(
     draft: Dict[str, Any],
     requirements: Dict[str, Any] | None = None,
@@ -1365,6 +1470,7 @@ def enhance_sections(
     rag_persist_dir: Optional[str] = None,
     rag_collection_name: str = "grant_library",
     use_case: Optional[str] = None,
+    coverage_out: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Dict[str, str]:
     """
     Returns dict mapping section_key -> improved body text
@@ -1478,6 +1584,7 @@ def enhance_sections(
             section_references=section_references,
             supporting_doc_references=supporting_doc_references,
             use_case_norm=use_case_norm,
+            coverage_out=coverage_out,
         )
         if len(prompt_aware_output) == len(sections):
             return prompt_aware_output

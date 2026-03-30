@@ -26,6 +26,7 @@ import {
   type Draft,
   type DraftSection,
   type ComplianceSummary,
+  type PromptCoverageSection,
   exportDraftPdf,
   exportDraftDocx,
 } from "@/lib/api";
@@ -50,7 +51,9 @@ export default function ProposalPage() {
   const [profile, setProfile] = useState<ProjectProfile | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [enhanced, setEnhanced] = useState<Record<string, string> | null>(null);
+  const [promptCoverage, setPromptCoverage] = useState<Record<string, PromptCoverageSection> | null>(null);
   const [validation, setValidation] = useState<ComplianceSummary | null>(null);
+  const [skipComplianceChecks, setSkipComplianceChecks] = useState(true);
   const [finalSections, setFinalSections] = useState<DraftSection[]>([]);
   const [exportError, setExportError] = useState<string>("");
 
@@ -109,13 +112,20 @@ export default function ProposalPage() {
       budget: number;
     }) => {
       const d = await generateDraft(p, r, budget);
-      const { enhanced: enh } = await enhanceDraft(d, r, p);
-      const val = await evaluateDraftCompliance(d.sections || []);
-      return { draft: d, enhanced: enh, validation: val };
+      const { enhanced: enh, prompt_coverage } = await enhanceDraft(d, r, p);
+      const val = skipComplianceChecks
+        ? {
+            sectionResults: [],
+            warnings: [],
+            complianceGaps: [],
+          }
+        : await evaluateDraftCompliance(d.sections || []);
+      return { draft: d, enhanced: enh, promptCoverage: prompt_coverage || {}, validation: val };
     },
     onSuccess: (data) => {
       setDraft(data.draft);
       setEnhanced(data.enhanced);
+      setPromptCoverage(data.promptCoverage);
       setValidation(data.validation);
       setStep(4);
     },
@@ -371,7 +381,27 @@ export default function ProposalPage() {
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
+              className="space-y-4"
             >
+              <Card className="border border-dashed border-primary/30 bg-primary/5">
+                <CardContent className="flex items-center justify-between gap-4 p-4">
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium text-foreground">Testing mode</p>
+                    <p className="text-sm text-muted-foreground">
+                      Skip compliance checks after generation to speed up iteration while testing prompt and content changes.
+                    </p>
+                  </div>
+                  <label className="flex items-center gap-2 text-sm font-medium text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={skipComplianceChecks}
+                      onChange={(event) => setSkipComplianceChecks(event.target.checked)}
+                      className="h-4 w-4 rounded border-border"
+                    />
+                    Skip compliance checks
+                  </label>
+                </CardContent>
+              </Card>
               <ProjectInfoForm
                 onSubmit={handleGenerate}
                 isSubmitting={generateMutation.isPending}
@@ -392,9 +422,11 @@ export default function ProposalPage() {
               <ReportView
                 draft={draft}
                 enhanced={enhanced || {}}
+                promptCoverage={promptCoverage || {}}
                 validation={validation}
                 requirements={requirements}
                 profile={profile}
+                skipComplianceChecks={skipComplianceChecks}
                 onContinueToExport={(sections) => {
                   setFinalSections(sections);
                   setStep(5);

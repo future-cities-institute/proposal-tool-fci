@@ -72,7 +72,7 @@ export function ProjectInfoForm({
       expected_outcomes: "",
       timeline: "",
       partners: "",
-      requested_budget: 250000,
+      requested_budget: undefined,
       other_funding_sources: "",
       evaluation_plan: "",
       risks_mitigation: "",
@@ -86,38 +86,38 @@ export function ProjectInfoForm({
 
   const loadDemoData = () => {
     reset({
-      project_title: "PAPER Platform Deployment and Capacity Building",
-      funding_opportunity: "Innovation and Demonstration Stream",
+      project_title: "AI for Government Innovation",
+      funding_opportunity: "Google.com Impact Challenge",
       applicant_organization: "Future Cities Institute",
-      project_lead: "Dr. Maya Thompson",
+      project_lead: "Eryn Stewart",
       region: "Ontario",
       project_summary:
-        "Deploy a practical planning automation platform that helps municipalities and institutional partners prepare retrofit plans, scope pilot projects, and coordinate implementation decisions.",
+        "This project develops a suite of AI-powered tools to help municipalities make faster, more informed planning decisions related to housing, infrastructure, and growth. By integrating generative and agentic AI into existing planning workflows, the system enables real-time scenario modeling, streamlined approvals, and improved transparency for both decision-makers and the public. This matters because slow, fragmented decision-making is a key driver of housing unaffordability and infrastructure inefficiencies across Canada.",
       problem_statement:
-        "Project teams and municipal partners are facing fragmented planning data, inconsistent implementation workflows, and limited internal capacity to convert retrofit opportunities into fundable project plans.",
+        "Municipal decision-making is currently slow, siloed, and data-poor, limiting cities’ ability to respond effectively to housing and infrastructure challenges. Planners must navigate hundreds of disconnected plans and policies without tools to synthesize them into actionable insights, resulting in delayed approvals, inefficient resource allocation, and reduced public trust.",
       objectives:
-        "Launch the platform, pilot the workflow with partner organizations, and produce repeatable planning templates that improve project readiness for future funding rounds.",
+        "Reduce development approval timelines through AI-assisted analysis\nEnable real-time scenario modeling for planning decisions\nImprove alignment across municipal plans and policies\nIncrease transparency and public understanding of planning trade-offs\nSupport data-driven, interdisciplinary decision-making across municipalities",
       target_beneficiaries:
-        "Municipal partners, institutional infrastructure teams, mission-driven organizations, and project managers responsible for retrofit planning.",
+        "Municipal planners and policy analysts\nCity council members and decision-makers\nDevelopers and infrastructure stakeholders\nResidents impacted by housing affordability and infrastructure decisions",
       key_activities:
-        "Configure the platform, conduct discovery workshops, prepare planning templates, run pilot implementations, and document a standard operating workflow for future use.",
+        "Develop and deploy 3 AI tools (CED Tool, GMM, Approvals Platform)\nIntegrate municipal datasets (plans, bylaws, council records)\nConduct pilot testing across partner municipalities\nTrain planners and staff on tool usage\nEnable public-facing scenario visualization for engagement",
       deliverables:
-        "Configured platform, planning templates, pilot implementation summaries, partner training sessions, and a final implementation playbook.",
+        "CED Strategic Intelligence Tool\nGrowth Management Model (with Context Lens)\nAI-enabled Approvals Intelligence Platform\nIntegrated municipal data pipelines\nPublic-facing planning visualization interface",
       expected_outcomes:
-        "Better project readiness, clearer funding applications, faster proposal development, and stronger implementation coordination across participating teams.",
+        "Faster development approval timelines\nIncreased transparency in decision-making\nImproved alignment across municipal plans\nMore data-driven and consistent planning decisions\nBetter public engagement and understanding of trade-offs",
       timeline:
-        "Q3 2026 setup, Q4 2026 pilot delivery, Q1 2027 evaluation and refinement.",
+        "Month 0–6:\n\nTool development + data integration\nInitial pilots with Ottawa + partners\n\nMonth 6–18:\n\nIteration + scaling across municipalities\nStaff training + workflow integration\n\nMonth 18–36:\n\nFull deployment\nPublic engagement tools + scaling playbook",
       partners:
-        "Municipal pilot partners, technical implementation advisors, and an evaluation partner supporting outcomes measurement.",
-      requested_budget: 450000,
+        "Municipal governments: Ottawa, Edmonton, Kitchener, Waterloo, Iqaluit, Region of Waterloo\nIndustry: REALPAC\nAcademic: University of Waterloo (FCI researchers, engineering + planning teams)",
+      requested_budget: 1818000,
       other_funding_sources:
-        "In-kind staff time from FCI and technical contributions from implementation partners.",
+        "",
       evaluation_plan:
-        "Track number of planning packages completed, partner satisfaction, implementation readiness milestones, and quality of submitted funding materials.",
+        "Reduction in approval timelines (pre vs post)\nNumber of scenarios modeled per decision\nCarbon + financial impact of planning decisions\nNumber of public engagements using tools\nObservational research on decision-making processes",
       risks_mitigation:
-        "Mitigate onboarding delays through phased rollout, templated implementation support, and monthly milestone reviews.",
+        "Risks:\n\nLow adoption by municipal staff\nData quality / integration challenges\nOver-reliance on AI outputs\n\nMitigation:\n\nHuman-in-the-loop decision-making\nGradual rollout with training\nUse existing municipal datasets\nEmbed tools into existing workflows",
       notes:
-        "Emphasize practical implementation value, repeatability, and long-term fit for future infrastructure and innovation grant programs.",
+        "",
     });
     setSupportingDocs([]);
     setSupportingError("");

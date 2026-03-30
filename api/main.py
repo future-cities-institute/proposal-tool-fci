@@ -468,16 +468,16 @@ def generate_draft(body: GenerateDraftRequest):
 def enhance(body: EnhanceRequest):
     """Enhance draft sections using RAG + LLM."""
     try:
-        from backend.app.llm.llm_utils import enhance_sections
+        from backend.app.llm.llm_utils import enhance_sections_with_metadata
     except ImportError as e:
         raise HTTPException(status_code=500, detail=f"Backend import error: {e}")
-    enhanced = enhance_sections(
+    result = enhance_sections_with_metadata(
         draft=body.draft,
         requirements=body.requirements,
         profile=body.profile,
         use_case=body.use_case,
     )
-    return {"enhanced": enhanced}
+    return result
 
 
 @app.post("/api/validate")
