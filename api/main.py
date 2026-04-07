@@ -146,6 +146,13 @@ class ExportSection(BaseModel):
     body: str
 
 
+class ExportProgressCategory(BaseModel):
+    label: str
+    score: int
+    issues: int = 0
+    weakest_metrics: List[str] = []
+
+
 class ExportDraftPdfRequest(BaseModel):
     grant_name: str = ""
     project_title: str = ""
@@ -153,6 +160,11 @@ class ExportDraftPdfRequest(BaseModel):
     region: str = ""
     project_summary: str = ""
     requested_budget: Optional[int] = None
+    overall_score: Optional[int] = None
+    issue_count: Optional[int] = None
+    exported_at: Optional[str] = None
+    analysis_timestamp: Optional[str] = None
+    progress_categories: List[ExportProgressCategory] = []
     sections: List[ExportSection] = []
 
 
@@ -235,7 +247,46 @@ def _render_pdf(body: ExportDraftPdfRequest) -> bytes:
                 y -= line_h
             y -= gap
 
-    # Cover header
+    has_progress_summary = (
+        body.overall_score is not None
+        or body.issue_count is not None
+        or body.progress_categories
+        or body.exported_at
+        or body.analysis_timestamp
+    )
+
+    if has_progress_summary:
+        draw_line("Draft Progress Summary", font="Helvetica-Bold", size=18, extra_gap=6)
+        draw_line(f"File name: {body.grant_name or 'N/A'}", font="Helvetica", size=10)
+        draw_line(f"Draft title: {body.project_title or 'N/A'}", font="Helvetica", size=10)
+        if body.exported_at:
+            draw_line(f"Exported at: {body.exported_at}", font="Helvetica", size=10)
+        if body.analysis_timestamp:
+            draw_line(f"Analysis snapshot: {body.analysis_timestamp}", font="Helvetica", size=10)
+        if body.overall_score is not None:
+            draw_line(f"Overall score: {body.overall_score}/100", font="Helvetica-Bold", size=12)
+        if body.issue_count is not None:
+            draw_line(f"Open findings: {body.issue_count}", font="Helvetica", size=11, extra_gap=6)
+
+        for category in body.progress_categories:
+            draw_line(
+                f"{category.label}: {category.score}/100 ({category.issues} issue{'s' if category.issues != 1 else ''})",
+                font="Helvetica-Bold",
+                size=11,
+                extra_gap=1,
+            )
+            if category.weakest_metrics:
+                draw_paragraph(
+                    f"Watch areas: {', '.join(category.weakest_metrics)}",
+                    size=10,
+                    gap=4.0,
+                )
+            else:
+                y -= 4
+
+        new_page()
+
+    # Proposal body header
     draw_line("Grant Proposal", font="Helvetica-Bold", size=22, extra_gap=8)
     if body.grant_name:
         draw_line(body.grant_name, font="Helvetica-Bold", size=14, extra_gap=6)
@@ -274,6 +325,36 @@ def _render_docx(body: ExportDraftDocxRequest) -> bytes:
         )
 
     document = Document()
+    has_progress_summary = (
+        body.overall_score is not None
+        or body.issue_count is not None
+        or body.progress_categories
+        or body.exported_at
+        or body.analysis_timestamp
+    )
+
+    if has_progress_summary:
+        document.add_heading("Draft Progress Summary", level=1)
+        document.add_paragraph(f"File name: {body.grant_name or 'N/A'}")
+        document.add_paragraph(f"Draft title: {body.project_title or 'N/A'}")
+        if body.exported_at:
+            document.add_paragraph(f"Exported at: {body.exported_at}")
+        if body.analysis_timestamp:
+            document.add_paragraph(f"Analysis snapshot: {body.analysis_timestamp}")
+        if body.overall_score is not None:
+            document.add_paragraph(f"Overall score: {body.overall_score}/100")
+        if body.issue_count is not None:
+            document.add_paragraph(f"Open findings: {body.issue_count}")
+        for category in body.progress_categories:
+            document.add_paragraph(
+                f"{category.label}: {category.score}/100 ({category.issues} issue{'s' if category.issues != 1 else ''})"
+            )
+            if category.weakest_metrics:
+                document.add_paragraph(
+                    f"Watch areas: {', '.join(category.weakest_metrics)}"
+                )
+        document.add_page_break()
+
     document.add_heading("Grant Proposal", level=0)
     if body.grant_name:
         document.add_paragraph(body.grant_name)
@@ -369,6 +450,8 @@ def rewrite_proposal_section(body: ProposalSectionRewriteRequest):
             proposal_id=body.proposal_id,
             section_key=body.section_key,
             instruction=body.instruction,
+            rewrite_scope=body.rewrite_scope,
+            target_text=body.target_text,
             metric_id=body.metric_id,
             issue_id=body.issue_id,
             issue_message=body.issue_message,
