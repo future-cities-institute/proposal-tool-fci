@@ -197,7 +197,7 @@ export function ProjectInfoForm({
             </div>
             <div className="space-y-2">
               <Label htmlFor="requested_budget">Requested funding ($) *</Label>
-              <Input id="requested_budget" type="number" {...register("requested_budget")} min={1000} max={50000000} step={1000} />
+              <Input id="requested_budget" type="number" {...register("requested_budget")} min={1000} max={50000000} step={0.01} />
               {errors.requested_budget && <p className="text-sm text-destructive">{errors.requested_budget.message}</p>}
             </div>
           </div>
@@ -352,7 +352,7 @@ function FieldBlock({
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
-      <Textarea id={id} {...register(id)} rows={rows} placeholder={placeholder} />
+      <Textarea id={id} {...register(id)} rows={rows} placeholder={placeholder} spellCheck={true}/>
       {error && <p className="text-sm text-destructive">{error}</p>}
     </div>
   );
