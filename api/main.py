@@ -290,10 +290,10 @@ def _render_pdf(body: ExportDraftPdfRequest) -> bytes:
     draw_line("Grant Proposal", font="Helvetica-Bold", size=22, extra_gap=8)
     if body.grant_name:
         draw_line(body.grant_name, font="Helvetica-Bold", size=14, extra_gap=6)
-    draw_paragraph(f"Project: {body.project_title or 'N/A'}", size=11, gap=4.0)
-    draw_paragraph(f"Applicant: {body.applicant_organization or 'N/A'}", size=11, gap=4.0)
+    draw_line(f"Project: {body.project_title or 'N/A'}", font="Helvetica", size=11)
+    draw_line(f"Applicant: {body.applicant_organization or 'N/A'}", font="Helvetica", size=11)
     draw_line(f"Region: {body.region or 'N/A'}", font="Helvetica", size=11)
-    draw_paragraph(f"Summary: {body.project_summary or 'N/A'}", size=11, gap=4.0)
+    draw_line(f"Summary: {body.project_summary or 'N/A'}", font="Helvetica", size=11)
     if body.requested_budget is not None:
         draw_line(
             f"Requested Funding: ${body.requested_budget:,.0f}",
