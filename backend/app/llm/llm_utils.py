@@ -715,6 +715,21 @@ def _retrieve_rag_references(
 
 def _call_chat_json(api_key: str, system_msg: str, user_payload: Dict[str, Any], *, temperature: float = 0.1) -> Dict[str, Any]:
     user_msg = json.dumps(user_payload, ensure_ascii=False)
+    # Quick heuristic: detect likely non-OpenAI keys (e.g., OpenRouter keys start
+    # with `sk-or-`). If such a key is present but no custom base URL is set,
+    # fail fast with a helpful message to avoid confusing 401s.
+    try:
+        _base_url_env = os.getenv("OPENAI_BASE_URL") or os.getenv("OPENAI_API_BASE") or os.getenv("OPENAI_BASE_URL")
+    except Exception:
+        _base_url_env = None
+    if api_key and isinstance(api_key, str) and api_key.startswith("sk-or-") and not _base_url_env:
+        msg = (
+            "OPENAI_API_KEY appears to be an OpenRouter/proxy key (starts with 'sk-or-'). "
+            "If you're using a proxy (OpenRouter, self-hosted adapter, or Azure), set the appropriate base URL env var (e.g. OPENAI_BASE_URL) "
+            "or use a native OpenAI API key from https://platform.openai.com/account/api-keys."
+        )
+        logger.error(msg)
+        raise RuntimeError(msg)
     try:
         from openai import OpenAI  # v1+
 
@@ -731,6 +746,21 @@ def _call_chat_json(api_key: str, system_msg: str, user_payload: Dict[str, Any],
         content = resp.choices[0].message.content or "{}"
         return json.loads(content)
     except Exception as e_v1:
+        # Log useful debug info (masked API key and openai package version) to help
+        # diagnose authentication problems without exposing the full secret.
+        try:
+            import openai as _openai_pkg
+
+            _openai_ver = getattr(_openai_pkg, "__version__", None)
+        except Exception:
+            _openai_ver = None
+        try:
+            masked = "<none>"
+            if api_key:
+                masked = f"{api_key[:8]}...{api_key[-4:]} (len={len(api_key)})"
+        except Exception:
+            masked = "<error>"
+        logger.error("OpenAI v1+ request failed: %s; api_key(masked)=%s; openai_pkg_version=%s", repr(e_v1), masked, _openai_ver)
         try:
             import openai  # legacy
 
