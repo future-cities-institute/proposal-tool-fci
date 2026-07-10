@@ -39,6 +39,45 @@ from backend.app.compliance.proposal_models import (
 
 app = FastAPI(title="Grant Proposal API", version="0.1.0")
 
+import logging as _logging
+
+
+@app.on_event("startup")
+def _log_openai_env_on_startup() -> None:
+    # Masked logging to help debug authentication/environment issues without
+    # exposing the actual secret.
+    try:
+        import os as _os
+        import importlib as _importlib
+
+        key = _os.getenv("OPENAI_API_KEY")
+        if key:
+            try:
+                masked = f"{key[:8]}...{key[-4:]} (len={len(key)})"
+            except Exception:
+                masked = "<error>"
+        else:
+            masked = "<none>"
+
+        openai_ver = None
+        try:
+            _openai = _importlib.import_module("openai")
+            openai_ver = getattr(_openai, "__version__", None) or getattr(_openai, "VERSION", None)
+        except Exception:
+            openai_ver = None
+
+        _logging.getLogger(__name__).info(
+            "OPENAI env at startup: api_key(masked)=%s; openai_pkg_version=%s; OPENAI_API_TYPE=%s; OPENAI_BASE_URL=%s; OPENAI_API_VERSION=%s",
+            masked,
+            openai_ver,
+            _os.getenv("OPENAI_API_TYPE"),
+            _os.getenv("OPENAI_BASE_URL") or _os.getenv("OPENAI_BASE_URL"),
+            _os.getenv("OPENAI_API_VERSION"),
+        )
+    except Exception:
+        # Do not fail startup due to diagnostic logging
+        pass
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[],
